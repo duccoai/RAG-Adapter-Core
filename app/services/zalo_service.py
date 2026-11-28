@@ -31,9 +31,23 @@ async def close_zalo_client() -> None:
         _http_client = None
 
 
+def _event_dedup_key(msg_id: str) -> str:
+    return f"{settings.REDIS_KEY_PREFIX}:zalo:event:{msg_id}"
+
+
 async def claim_event(msg_id: str) -> bool:
     """True nếu đây là lần đầu thấy msg_id. Redis lỗi thì trả True (fail-open) và log."""
-    ...
+    try:
+        claimed = await get_redis().set(
+            _event_dedup_key(msg_id),
+            "1",
+            nx=True,
+            ex=settings.ZALO_EVENT_DEDUP_TTL_SECONDS,
+        )
+    except Exception as exc:  # noqa: BLE001 - Redis lỗi thì ưu tiên trả lời, chấp nhận rủi ro trùng
+        logger.warning("Không kiểm tra được msg_id=%s trên Redis, xử lý như sự kiện mới: %s", msg_id, exc)
+        return True
+    return bool(claimed)
 
 
 async def send_text(user_id: str, text: str) -> None:
