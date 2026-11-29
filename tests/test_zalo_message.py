@@ -1,5 +1,6 @@
 import pytest
 
+from app.channels.formatting import result_to_text
 from app.schemas.medical import MedicalResponseSchema
 from app.services.zalo_message import (
     DOSAGE_LABEL,
@@ -132,3 +133,17 @@ def test_format_returns_single_message_when_within_limit():
     chunks = format_zalo_reply(_result(), limit=2000)
 
     assert len(chunks) == 1
+
+
+def test_result_to_text_formats_sections_without_splitting():
+    result = _result(
+        recommended_dosage="Paracetamol 500mg",
+        sources=["Tài liệu A", "Tài liệu A", "Tài liệu B"],
+    )
+
+    assert result_to_text(result) == (
+        "Nghỉ ngơi, uống đủ nước và theo dõi nhiệt độ.\n\n"
+        "Liều khuyến nghị: Paracetamol 500mg\n\n"
+        "Nguồn tham khảo:\n- Tài liệu A\n- Tài liệu B\n\n"
+        f"{DISCLAIMER}"
+    )
