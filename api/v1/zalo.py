@@ -25,7 +25,7 @@ async def zalo_webhook(request: Request, background_tasks: BackgroundTasks):
     except (ValueError, ValidationError) as exc:
         raise AppBaseException("Payload webhook không hợp lệ.", status_code=400) from exc
 
-    if settings.ZALO_OA_SECRET_KEY is None:  # hoặc ZALO_APP_SECRET, theo kết quả xác minh
+    if settings.ZALO_OA_SECRET_KEY is None:
         raise AppBaseException("Webhook Zalo chưa được cấu hình.", status_code=503)
 
     verified = verify_zalo_signature(
