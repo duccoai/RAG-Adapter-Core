@@ -1,3 +1,4 @@
-from app.channels.zalo.adapter import InboundMessage, ZaloAdapter
+from app.channels.base import InboundMessage
+from app.channels.zalo.adapter import ZaloAdapter
 
 __all__ = ["InboundMessage", "ZaloAdapter"]

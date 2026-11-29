@@ -1,19 +1,12 @@
 import json
 from collections.abc import Mapping
-from dataclasses import dataclass
+from datetime import datetime, timezone
 from typing import Any
 
+from app.channels.base import InboundMessage
 from app.core.config import settings
 from app.core.security import ZALO_SIGNATURE_HEADER, verify_zalo_signature
-from app.schemas.zalo import ZaloWebhookEvent
 from app.services import zalo_service
-
-
-@dataclass(frozen=True)
-class InboundMessage:
-    sender_id: str
-    msg_id: str
-    text: str | None
 
 
 class ZaloAdapter:
@@ -52,15 +45,12 @@ class ZaloAdapter:
             max_age_seconds=settings.ZALO_WEBHOOK_SIGNATURE_MAX_AGE_SECONDS,
         )
 
-    def parse_update(self, update: Mapping[str, Any] | ZaloWebhookEvent) -> InboundMessage | None:
-        if isinstance(update, ZaloWebhookEvent):
-            payload = update.model_dump()
-        elif isinstance(update, Mapping):
-            payload = update
-        else:
+    def parse_update(self, raw_body: bytes) -> InboundMessage | None:
+        try:
+            payload: Any = json.loads(raw_body)
+        except (json.JSONDecodeError, UnicodeDecodeError):
             return None
-
-        if payload.get("event_name") != "user_send_text":
+        if not isinstance(payload, Mapping) or payload.get("event_name") != "user_send_text":
             return None
 
         sender = payload.get("sender")
@@ -77,10 +67,12 @@ class ZaloAdapter:
 
         text = message.get("text")
         return InboundMessage(
+            channel=self.name,
             sender_id=sender_id,
-            msg_id=msg_id,
-            text=text if isinstance(text, str) else None,
+            message_id=msg_id,
+            text=text if isinstance(text, str) and text else None,
+            received_at=datetime.now(timezone.utc),
         )
 
-    async def send_text(self, user_id: str, text: str) -> None:
-        await zalo_service.send_text(user_id, text)
+    async def send_text(self, recipient_id: str, text: str) -> None:
+        await zalo_service.send_text(recipient_id, text)
