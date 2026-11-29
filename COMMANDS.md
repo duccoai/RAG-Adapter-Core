@@ -21,4 +21,8 @@ pip install -r requirements.txt
 pip freeze > requirements.txt
 
 ## Run project
-python main.py
+uvicorn app.main:app --host 0.0.0.0 --port 8000
+
+
+## Startup for Docker Desktop
+docker compose up -d
