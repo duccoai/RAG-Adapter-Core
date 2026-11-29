@@ -5,7 +5,8 @@
 venv\Scripts\activate.bat
 
 ## Activate virtual environment (PowerShell)
-.\venv\Scripts\Activate.ps1
+.\.venv\Scripts\Activate.ps1
+
 
 ## Deactivate virtual environment
 deactivate

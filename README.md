@@ -1,0 +1,271 @@
+# RAG Adapter Core
+
+Backend RAG (Retrieval-Augmented Generation) đa kênh. Một pipeline truy xuất tài liệu và sinh câu trả lời bằng Gemini được dùng chung cho nhiều kênh giao tiếp: HTTP API, Zalo OA và Telegram Bot. Mỗi kênh được cắm vào qua một **ChannelAdapter** riêng, nên thêm kênh mới không cần sửa logic RAG.
+
+Tài liệu nạp vào hệ thống là PDF bất kỳ. Repo đi kèm một tài liệu PDF về triệu chứng bệnh tại nhà thuốc, chỉ dùng để thử nghiệm, không phải nội dung cố định của dự án.
+
+---
+
+## Điểm nổi bật
+
+- **Kiến trúc đa kênh:** `ChannelAdapter` là một Protocol thống nhất gồm xác thực webhook, phân tích sự kiện, gửi tin và giới hạn độ dài. Zalo và Telegram đều implement interface này và được đăng ký qua registry.
+- **Xử lý webhook an toàn:** kiểm tra chữ ký (Zalo) hoặc secret token (Telegram) trước khi xử lý. Webhook trả 200 ngay và xử lý nền, còn trả lời trùng được chặn bằng Redis `SET NX` theo `message_id`.
+- **Trả lời có căn cứ:** chỉ dùng các đoạn tài liệu truy xuất được. Nếu không có đoạn nào vượt ngưỡng similarity 0.5, hệ thống từ chối trả lời thay vì để LLM tự suy đoán.
+- **Đầu ra có cấu trúc:** câu trả lời được ép theo JSON schema bằng Pydantic, gồm nội dung, nguồn, cảnh báo và trường `urgency_flag`.
+- **Bộ nhớ hội thoại và cache:** lịch sử hỏi-đáp theo người dùng lưu trong Redis với TTL. Câu trả lời cho câu hỏi không có ngữ cảnh được cache.
+- **Fallback model LLM:** khi model chính quá tải (429, 503, 504), hệ thống chuyển sang model dự phòng theo thứ tự cấu hình.
+- **Xử lý lỗi thống nhất:** exception có cờ `retryable`, handler tập trung trả JSON đồng nhất cho client.
+
+---
+
+## Kiến trúc
+
+```text
+  HTTP client ─────────────► POST /api/v1/chat ────────────────┐
+  Zalo OA ───webhook───────► POST /api/v1/zalo/webhook ───┐    │
+  Telegram ──webhook───────► POST /api/v1/telegram/webhook┤    │
+                                                          ▼    ▼
+                    ChannelAdapter (verify_request, parse_update, send_text)
+                                                          ▼
+                              Dispatcher: chống trùng, kiểm tra độ dài
+                                                          ▼
+                       Lịch sử hội thoại + cache câu trả lời (Redis)
+                                                          ▼
+              Embedding Gemini (RETRIEVAL_QUERY) ──► pgvector (HNSW, cosine)
+                                                          ▼
+                 Top-k đoạn, ngưỡng similarity >= 0.5 (không có ⇒ từ chối)
+                                                          ▼
+              LLM Gemini, JSON schema, fallback qua chuỗi model dự phòng
+                                                          ▼
+                      Trả lời kèm nguồn, gửi lại qua adapter của kênh
+```
+
+Nạp tài liệu chạy độc lập qua CLI:
+
+```text
+  data/raw_pdfs/*.pdf ──► PDF → Markdown (pymupdf4llm)
+                      ──► làm sạch, chuẩn hóa lỗi font tiếng Việt
+                      ──► chunk 2 tầng: theo tiêu đề Markdown rồi theo ký tự, kèm breadcrumb
+                      ──► embedding (RETRIEVAL_DOCUMENT) ──► upsert vào pgvector
+```
+
+### Thêm một kênh mới
+
+1. Tạo package `app/channels/<tên-kênh>/` với một class adapter có các thành phần: `name`, `max_message_chars`, `dedup_ttl_seconds`, `verify_request`, `parse_update` và `send_text`.
+2. Đăng ký adapter trong `initialize_adapters()` ở [app/channels/registry.py](./app/channels/registry.py).
+3. Thêm router webhook trong `api/v1/` và include vào [api/v1/router.py](./api/v1/router.py).
+
+Dispatcher và pipeline RAG không cần thay đổi.
+
+Chi tiết thiết kế nằm trong [docs/](./docs/), ví dụ [SYSTEM_ARCHITECTURE.md](./docs/SYSTEM_ARCHITECTURE.md) và [TECHNICAL_DECISIONS.md](./docs/TECHNICAL_DECISIONS.md).
+
+---
+
+## Công nghệ
+
+| Nhóm | Công nghệ |
+|---|---|
+| Ngôn ngữ | Python 3.10+ |
+| Web framework | FastAPI, Uvicorn |
+| Dữ liệu và cấu hình | Pydantic v2, pydantic-settings |
+| Cơ sở dữ liệu | PostgreSQL 16, pgvector (HNSW, cosine), asyncpg |
+| Cache và bộ nhớ | Redis 7 |
+| AI | Google Gemini (embedding và sinh câu trả lời), google-genai |
+| Xử lý tài liệu | pymupdf4llm, pypdf, LangChain text splitters |
+| HTTP client | httpx, tenacity (retry) |
+| Kiểm thử | pytest, pytest-asyncio |
+| Hạ tầng cục bộ | Docker Compose |
+
+---
+
+## Cấu trúc thư mục
+
+```text
+.
+├── api/v1/
+│   ├── chat.py            POST /api/v1/chat, POST /api/v1/chat/memory/reset
+│   ├── zalo.py            POST /api/v1/zalo/webhook
+│   ├── telegram.py        POST /api/v1/telegram/webhook
+│   └── router.py          Gom các router vào /api/v1
+├── app/
+│   ├── main.py            Khởi tạo FastAPI, lifespan, middleware, handler lỗi, /health
+│   ├── core/              Cấu hình (Settings) và exception dùng chung
+│   ├── channels/
+│   │   ├── base.py        Protocol ChannelAdapter và InboundMessage
+│   │   ├── registry.py    Đăng ký và tra cứu adapter theo tên kênh
+│   │   ├── zalo/          Adapter, client gửi tin, token store, schema webhook
+│   │   └── telegram/      Adapter, client Bot API, schema Update, xác thực secret
+│   ├── db/                Connection pool, DDL, upsert và tìm kiếm vector
+│   ├── schemas/           Schema request/response và output LLM
+│   └── services/          RAG engine, embedding, ingestion, bộ nhớ hội thoại, dispatcher
+├── scripts/
+│   ├── ingest_pdfs.py          Nạp toàn bộ PDF trong data/raw_pdfs
+│   └── set_telegram_webhook.py Đăng ký webhook Telegram (chạy một lần)
+├── tests/                 Test pytest cho RAG, adapter và webhook, ingestion, bộ nhớ
+├── docs/                  Tài liệu kỹ thuật
+├── docker-compose.yml     PostgreSQL + pgvector và Redis
+├── .env.example           Mẫu biến môi trường
+└── requirements.txt       Phụ thuộc Python
+```
+
+---
+
+## Cài đặt và chạy
+
+Các lệnh dưới đây dành cho Windows PowerShell. Với macOS hoặc Linux, thay `.\.venv\Scripts\Activate.ps1` bằng `source .venv/bin/activate`.
+
+**1. Khởi động PostgreSQL và Redis**
+
+```powershell
+docker-compose up -d
+```
+
+**2. Tạo môi trường ảo và cài phụ thuộc**
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+```
+
+**3. Tạo file `.env`** bằng cách sao chép `.env.example`, rồi điền các biến ở mục [Biến môi trường](#biến-môi-trường).
+
+**4. Nạp tài liệu vào pgvector**
+
+Đặt file PDF vào `data/raw_pdfs/`, sau đó chạy:
+
+```powershell
+python scripts/ingest_pdfs.py
+```
+
+Script tự tạo extension `vector`, bảng `medical_documents` và chỉ mục HNSW. Nên hoàn tất bước này trước khi gọi `/api/v1/chat`, vì ứng dụng không tự nạp dữ liệu.
+
+**5. Chạy API**
+
+```powershell
+uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+```
+
+Sau khi chạy:
+
+- `GET http://localhost:8000/health` kiểm tra trạng thái server.
+- `http://localhost:8000/docs` mở Swagger UI.
+
+**6. Chạy test**
+
+```powershell
+pytest
+```
+
+---
+
+## Biến môi trường
+
+Chỉ liệt kê tên biến. Giá trị thật không được ghi vào README hay commit.
+
+| Biến | Bắt buộc | Mô tả |
+|---|---|---|
+| `GEMINI_API_KEY` | Có | API key Google AI Studio |
+| `POSTGRES_PASSWORD` | Có | Mật khẩu PostgreSQL |
+| `POSTGRES_SERVER`, `POSTGRES_PORT`, `POSTGRES_USER`, `POSTGRES_DB` | Không | Kết nối PostgreSQL, có giá trị mặc định |
+| `REDIS_URL`, `REDIS_KEY_PREFIX` | Không | Kết nối và tiền tố khóa Redis |
+| `TELEGRAM_ENABLED` | Không | Bật kênh Telegram, mặc định `false` |
+| `TELEGRAM_BOT_TOKEN` | Khi bật Telegram | Token từ BotFather |
+| `TELEGRAM_WEBHOOK_SECRET` | Khi bật Telegram | Chuỗi 1-256 ký tự `[A-Za-z0-9_-]`, khớp với `secret_token` khi đăng ký webhook |
+| `ZALO_APP_ID`, `ZALO_APP_SECRET`, `ZALO_OA_SECRET_KEY` | Khi bật Zalo | Thông tin ứng dụng và khóa xác minh webhook của Zalo OA |
+| `ZALO_OA_ACCESS_TOKEN`, `ZALO_OA_REFRESH_TOKEN` | Khi bật Zalo | Token ban đầu của OA, sau đó được làm mới tự động |
+
+Các tham số điều tiết khác (timeout, kích thước batch, TTL bộ nhớ, giới hạn độ dài tin) có giá trị mặc định trong [app/core/config.py](./app/core/config.py).
+
+---
+
+## API
+
+| Method | Đường dẫn | Mô tả |
+|---|---|---|
+| `GET` | `/health` | Kiểm tra server đang hoạt động |
+| `POST` | `/api/v1/chat` | Hỏi đáp qua RAG |
+| `POST` | `/api/v1/chat/memory/reset` | Xóa lịch sử hội thoại của một người dùng |
+| `POST` | `/api/v1/zalo/webhook` | Nhận sự kiện từ Zalo OA, yêu cầu chữ ký hợp lệ |
+| `POST` | `/api/v1/telegram/webhook` | Nhận Update từ Telegram, yêu cầu secret token hợp lệ |
+
+Ví dụ gọi endpoint chat:
+
+```json
+{
+  "user_id": "user-001",
+  "message": "Triệu chứng sốt xuất huyết cần theo dõi những gì?",
+  "category": "tu_van_nha_thuoc"
+}
+```
+
+Phản hồi:
+
+```json
+{
+  "reply": "Nội dung trả lời được sinh từ các đoạn tài liệu truy xuất...",
+  "sources": ["Tên tài liệu và mục tham khảo"],
+  "disclaimer": "Lưu ý: Thông tin chỉ mang tính chất tham khảo, không thay thế cho chỉ định trực tiếp từ Bác sĩ.",
+  "recommended_dosage": null,
+  "urgency_flag": false,
+  "is_mock": false
+}
+```
+
+Mã trạng thái của webhook Telegram:
+
+| Tình huống | HTTP |
+|---|---|
+| Kênh chưa bật hoặc chưa cấu hình secret | `503` |
+| Sai secret token | `403` |
+| Payload không đúng định dạng | `400` |
+| Sự kiện hợp lệ hoặc sự kiện không cần xử lý | `200` |
+
+Lỗi nghiệp vụ trả về dạng `{"success": false, "error_type": "...", "retryable": ..., "detail": "..."}`.
+
+---
+
+## Đưa webhook Telegram lên môi trường thử nghiệm
+
+1. Đặt `TELEGRAM_ENABLED=true`, cùng `TELEGRAM_BOT_TOKEN` và `TELEGRAM_WEBHOOK_SECRET` trong `.env`.
+2. Chạy API ở cổng 8000.
+3. Mở một đường HTTPS công khai tới cổng đó, ví dụ bằng Cloudflare Tunnel: `cloudflared tunnel --url http://localhost:8000`.
+4. Đăng ký webhook một lần:
+
+```powershell
+python scripts/set_telegram_webhook.py https://<tên-miền-công-khai>/api/v1/telegram/webhook
+```
+
+Script chỉ nhận URL HTTPS, đọc secret từ `.env` và không in token bot ra màn hình.
+
+---
+
+## Kiểm thử
+
+Bộ test bao phủ pipeline RAG, nạp tài liệu, lưu trữ vector, adapter và webhook của Zalo và Telegram, bộ nhớ hội thoại và xử lý timeout.
+
+Tại lần chạy gần nhất đã xác minh, `pytest` có 2 test đang lỗi, còn lại đều đạt:
+
+- `tests/test_phase5_vectorstore.py::test_rag_ingest_and_retrieve_integration`: thiếu khóa `chunk_index` trong metadata khi ghi chunk.
+- `tests/test_rag_deadline.py::test_retrieve_timeout_capped_by_remaining_deadline`: chữ ký hàm mock `_hang` không khớp.
+
+---
+
+## Giới hạn hiện tại
+
+- Endpoint `/api/v1/chat` chưa có xác thực. `user_id` do client tự khai báo và chưa được xác minh.
+- Prompt hệ thống, từ khóa cấp cứu và câu cảnh báo y tế hiện được viết cứng trong `rag_engine.py`. Muốn dùng cho miền khác cần sửa các phần này, chưa có cấu hình tách riêng.
+- Trường `sources` do LLM sinh ra, chưa được đối chiếu với metadata của chunk đã truy xuất.
+- Guardrail cấp cứu dựa trên khớp từ khóa, chưa chuẩn hóa tiếng Việt không dấu hoặc viết tắt.
+- Chưa có migration schema. Thay đổi bảng hoặc số chiều vector phải xử lý thủ công.
+- Nạp tài liệu chỉ qua script CLI, không có endpoint quản trị.
+- Chưa đóng gói ứng dụng bằng Docker. `Dockerfile` hiện trống, Docker Compose chỉ chạy PostgreSQL và Redis.
+
+---
+
+## Định hướng phát triển
+
+- Tách prompt, từ khóa guardrail và disclaimer thành cấu hình theo miền dữ liệu.
+- Thêm xác thực cho API và liên kết `user_id` với danh tính đã xác minh.
+- Đối chiếu `sources` với metadata chunk để tránh nguồn do LLM tự tạo.
+- Hoàn thiện `Dockerfile` để chạy toàn bộ hệ thống bằng một lệnh.
