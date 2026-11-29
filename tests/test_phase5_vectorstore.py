@@ -72,11 +72,19 @@ async def test_rag_ingest_and_retrieve_integration():
         sample_chunks = [
             {
                 "content": "Paracetamol (Acetaminophen) là thuốc hạ sốt, giảm đau phổ biến. Liều dùng trẻ em 10-15mg/kg mỗi 4-6 giờ.",
-                "metadata": {"category": "dược lý", "source": "duoc_thu_2026.pdf"},
+                "metadata": {
+                    "category": "dược lý",
+                    "source": "duoc_thu_2026.pdf",
+                    "chunk_index": 0,
+                },
             },
             {
                 "content": "Triệu chứng cúm A bao gồm sốt cao đột ngột, ho khô, đau họng, đau cơ và mệt mỏi kéo dài.",
-                "metadata": {"category": "bệnh học", "source": "huong_dan_dieu_tri.pdf"},
+                "metadata": {
+                    "category": "bệnh học",
+                    "source": "huong_dan_dieu_tri.pdf",
+                    "chunk_index": 0,
+                },
             },
         ]
 

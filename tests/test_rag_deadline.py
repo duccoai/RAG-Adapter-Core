@@ -20,7 +20,7 @@ def _ok_response() -> MagicMock:
     return response
 
 
-async def _hang(**_kwargs):
+async def _hang(*_args, **_kwargs):
     # Mô phỏng model bị treo: không bao giờ trả về trong thời gian test
     await asyncio.sleep(10)
 
