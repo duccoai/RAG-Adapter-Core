@@ -19,7 +19,7 @@ from app.core.exceptions import AppBaseException, TransientServiceException, app
 from app.core.security import ZALO_SIGNATURE_HEADER, verify_zalo_signature
 from app.schemas.medical import MedicalResponseSchema
 from app.services import inbound_dispatcher
-from app.services import zalo_token_store
+from app.channels.zalo import token_store as zalo_token_store
 
 APP_ID = "app-test"
 OA_SECRET = "oa-secret-test"

@@ -5,7 +5,7 @@ import httpx
 
 from app.core.config import settings
 from app.core.exceptions import AppBaseException, TransientServiceException
-from app.services.zalo_token_store import get_access_token, refresh_access_token
+from app.channels.zalo.token_store import get_access_token, refresh_access_token
 
 logger = logging.getLogger(__name__)
 
