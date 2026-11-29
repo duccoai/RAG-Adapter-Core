@@ -3,9 +3,9 @@ from typing import Any
 
 import httpx
 
+from app.channels.zalo.token_store import get_access_token, refresh_access_token
 from app.core.config import settings
 from app.core.exceptions import AppBaseException, TransientServiceException
-from app.channels.zalo.token_store import get_access_token, refresh_access_token
 
 logger = logging.getLogger(__name__)
 
