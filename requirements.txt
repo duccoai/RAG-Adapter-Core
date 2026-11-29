@@ -1,6 +1,6 @@
 # Python version requirement
 
-python>=3.10
+# Python >= 3.10
 
 annotated-doc==0.0.6
 annotated-types==0.8.0
