@@ -4,10 +4,9 @@ from app.channels.formatting import (
     result_to_text,
     split_text,
 )
+from app.channels.messages import FALLBACK_TEXT, HINT_TEXT
 from app.schemas.medical import MedicalResponseSchema
 
-FALLBACK_TEXT = "Hệ thống đang bận, bạn vui lòng thử lại sau ít phút."
-HINT_TEXT = "Vui lòng nhập câu hỏi có ít nhất 2 ký tự và không quá 1000 ký tự."
 
 def format_zalo_reply(result: MedicalResponseSchema, limit: int) -> list[str]:
     """Ghép answer, liều khuyến nghị, nguồn và disclaimer thành các tin <= limit ký tự.
