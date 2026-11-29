@@ -22,8 +22,8 @@ from app.services.embedding import embed_documents, embed_queries
 logger = logging.getLogger(__name__)
 
 # Cho phép đủ thời gian sinh JSON; vẫn giới hạn từng model trước khi fallback.
-LLM_TIMEOUT_MS = 30_000
-LLM_TIMEOUT_S = LLM_TIMEOUT_MS / 1000
+LLM_TIMEOUT_MS = int(settings.GEMINI_REQUEST_TIMEOUT * 1000)
+LLM_TIMEOUT_S = settings.GEMINI_REQUEST_TIMEOUT
 
 # Client Gemini (google-genai). Dùng client.aio để gọi bất đồng bộ, không block event loop của FastAPI
 client = genai.Client(
@@ -37,8 +37,8 @@ client = genai.Client(
 # Danh sách model theo thứ tự ưu tiên: phần tử đầu là model chính, các phần tử sau là model dự phòng.
 LLM_MODELS = [
     "gemini-3.8-flash",
+    "gemini-3.5-flash-lite",
     "gemini-3.1-flash-lite",
-    "gemini-3.5-flash",
 ]
 # Mã lỗi quá tải (503) hoặc hết thời gian chờ phía server (504) thì mới chuyển sang model kế tiếp
 FALLBACK_STATUS_CODES = {429, 503, 504}
