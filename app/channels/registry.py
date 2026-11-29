@@ -1,4 +1,5 @@
 from app.channels.base import ChannelAdapter
+from app.channels.telegram.adapter import TelegramAdapter
 from app.channels.zalo import ZaloAdapter
 
 _ADAPTERS: dict[str, ChannelAdapter] = {}
@@ -16,3 +17,4 @@ def get_adapter(name: str) -> ChannelAdapter:
 
 
 register_adapter(ZaloAdapter())
+register_adapter(TelegramAdapter())

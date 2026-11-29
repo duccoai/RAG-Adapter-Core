@@ -14,6 +14,7 @@ from app.db.pgvector_store import close_db_pool, init_vector_db
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.channels.telegram.client import close_telegram_client
 from app.channels.zalo.client import close_zalo_client
 
 @asynccontextmanager
@@ -23,6 +24,7 @@ async def lifespan(app: FastAPI):
     await init_redis()
     yield
     # Đóng pool kết nối sạch sẽ khi server tắt
+    await close_telegram_client()
     await close_zalo_client()
     await close_db_pool()
     await close_redis()

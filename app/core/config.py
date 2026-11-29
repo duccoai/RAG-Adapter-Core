@@ -50,6 +50,15 @@ class Settings(BaseSettings):
     ZALO_TOKEN_REFRESH_LEEWAY_SECONDS: int = 300            # Làm mới trước khi token hết hạn 5 phút
     ZALO_WEBHOOK_SIGNATURE_MAX_AGE_SECONDS: int = 300       # Chống replay theo timestamp sự kiện [XÁC MINH]
 
+    # Telegram Bot
+    TELEGRAM_ENABLED: bool = False
+    TELEGRAM_BOT_TOKEN: SecretStr | None = Field(default=None, description="Token từ @BotFather")
+    TELEGRAM_WEBHOOK_SECRET: SecretStr | None = Field(default=None, description="Chuỗi 1-256 ký tự [A-Za-z0-9_-], khớp với secret_token khi setWebhook")
+    TELEGRAM_API_BASE_URL: str = "https://api.telegram.org"
+    TELEGRAM_REQUEST_TIMEOUT: float = 5.0
+    TELEGRAM_REPLY_MAX_CHARS: int = 4000        # Dưới 4096 để chừa khoảng trống khi đếm ký tự
+    TELEGRAM_EVENT_DEDUP_TTL_SECONDS: int = 3600
+
 
 
     @computed_field
