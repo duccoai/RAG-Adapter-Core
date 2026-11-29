@@ -1,4 +1,5 @@
 from app.channels.base import ChannelAdapter
+from app.channels.zalo import ZaloAdapter
 
 _ADAPTERS: dict[str, ChannelAdapter] = {}
 
@@ -12,3 +13,6 @@ def get_adapter(name: str) -> ChannelAdapter:
         return _ADAPTERS[name]
     except KeyError:
         raise KeyError(f"Channel adapter '{name}' is not registered") from None
+
+
+register_adapter(ZaloAdapter())

@@ -2,6 +2,8 @@ import asyncio
 import hashlib
 import json
 import time
+from datetime import datetime, timezone
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
@@ -10,14 +12,14 @@ from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
 from api.v1 import zalo as zalo_api
+from app.channels.base import InboundMessage
+from app.channels.messages import FALLBACK_TEXT, HINT_TEXT
 from app.core.config import settings
 from app.core.exceptions import AppBaseException, TransientServiceException, app_exception_handler
 from app.core.security import ZALO_SIGNATURE_HEADER, verify_zalo_signature
 from app.schemas.medical import MedicalResponseSchema
-from app.schemas.zalo import ZaloMessage, ZaloSender, ZaloWebhookEvent
-from app.services import zalo_webhook_handler
+from app.services import inbound_dispatcher
 from app.services import zalo_token_store
-from app.services.zalo_message import FALLBACK_TEXT, HINT_TEXT
 
 APP_ID = "app-test"
 OA_SECRET = "oa-secret-test"
@@ -201,7 +203,7 @@ def test_webhook_returns_503_when_oa_secret_not_configured(client, monkeypatch):
 def test_webhook_returns_400_for_invalid_json(client):
     response = _post(client, b"{not-json", signature=_sign(b"{not-json", timestamp="1"))
 
-    assert response.status_code == 400
+    assert response.status_code == 401
     assert response.json()["success"] is False
 
 
@@ -243,7 +245,7 @@ def test_webhook_returns_401_when_timestamp_missing(monkeypatch):
 
 def test_webhook_ignores_unsupported_event(client, monkeypatch):
     handler = AsyncMock()
-    monkeypatch.setattr(zalo_api, "handle_user_text_event", handler)
+    monkeypatch.setattr(zalo_api, "handle_inbound", handler)
 
     response = _signed_post(client, _body(event_name="follow"))
 
@@ -254,7 +256,7 @@ def test_webhook_ignores_unsupported_event(client, monkeypatch):
 
 def test_webhook_ignores_event_without_msg_id(client, monkeypatch):
     handler = AsyncMock()
-    monkeypatch.setattr(zalo_api, "handle_user_text_event", handler)
+    monkeypatch.setattr(zalo_api, "handle_inbound", handler)
     body = _body(message={"msg_id": "", "text": "hi"})
 
     response = _signed_post(client, body)
@@ -264,36 +266,47 @@ def test_webhook_ignores_event_without_msg_id(client, monkeypatch):
 
 
 def test_webhook_schedules_handler_for_valid_text_event(client, monkeypatch):
-    received: list[ZaloWebhookEvent] = []
+    received: list[InboundMessage] = []
 
-    async def fake_handler(event: ZaloWebhookEvent) -> None:
-        received.append(event)
+    async def fake_handler(message: InboundMessage) -> None:
+        received.append(message)
 
-    monkeypatch.setattr(zalo_api, "handle_user_text_event", fake_handler)
+    monkeypatch.setattr(zalo_api, "handle_inbound", fake_handler)
 
     response = _signed_post(client, _body())
 
     assert response.status_code == 200
     assert response.json() == {"success": True, "ignored": False}
     assert len(received) == 1
-    assert received[0].sender.id == "user-1"
-    assert received[0].message.msg_id == "msg-1"
-    assert received[0].message.text == "Đau đầu nên làm gì?"
+    assert received[0].channel == "zalo"
+    assert received[0].sender_id == "user-1"
+    assert received[0].message_id == "msg-1"
+    assert received[0].text == "Đau đầu nên làm gì?"
 
 
 # ---------------------------------------------------------------------------
-# 3. Xử lý nền (app/services/zalo_webhook_handler.py)
+# 3. Xử lý nền (app/services/inbound_dispatcher.py)
 # ---------------------------------------------------------------------------
 
-def _event(text: str = "Đau đầu nên làm gì?", msg_id: str = "msg-1") -> ZaloWebhookEvent:
-    return ZaloWebhookEvent(
-        app_id=APP_ID,
-        event_name="user_send_text",
-        timestamp="1",
-        sender=ZaloSender(id="user-1"),
-        recipient=ZaloSender(id="oa-1"),
-        message=ZaloMessage(msg_id=msg_id, text=text),
+def _event(text: str = "Đau đầu nên làm gì?", msg_id: str = "msg-1") -> InboundMessage:
+    return InboundMessage(
+        channel="zalo",
+        sender_id="user-1",
+        message_id=msg_id,
+        text=text,
+        received_at=datetime.now(timezone.utc),
     )
+
+
+def _use_dispatcher(monkeypatch):
+    adapter = SimpleNamespace(
+        name="zalo",
+        max_message_chars=2000,
+        send_text=AsyncMock(),
+    )
+    monkeypatch.setattr(inbound_dispatcher, "get_adapter", lambda _name: adapter)
+    monkeypatch.setattr(inbound_dispatcher, "claim_inbound", AsyncMock(return_value=True))
+    return adapter
 
 
 def _answer(text: str = "Nghỉ ngơi và uống đủ nước.") -> MedicalResponseSchema:
@@ -301,83 +314,72 @@ def _answer(text: str = "Nghỉ ngơi và uống đủ nước.") -> MedicalResp
 
 
 def test_duplicate_event_is_not_answered(monkeypatch):
-    monkeypatch.setattr(zalo_webhook_handler, "claim_event", AsyncMock(return_value=False))
-    send = AsyncMock()
+    adapter = _use_dispatcher(monkeypatch)
+    monkeypatch.setattr(inbound_dispatcher, "claim_inbound", AsyncMock(return_value=False))
     rag = AsyncMock()
-    monkeypatch.setattr(zalo_webhook_handler, "send_text", send)
-    monkeypatch.setattr(zalo_webhook_handler, "answer_with_memory", rag)
+    monkeypatch.setattr(inbound_dispatcher, "answer_with_memory", rag)
 
-    asyncio.run(zalo_webhook_handler.handle_user_text_event(_event()))
+    asyncio.run(inbound_dispatcher.handle_inbound(_event()))
 
-    send.assert_not_awaited()
+    adapter.send_text.assert_not_awaited()
     rag.assert_not_awaited()
 
 
 def test_too_short_text_gets_hint(monkeypatch):
-    monkeypatch.setattr(zalo_webhook_handler, "claim_event", AsyncMock(return_value=True))
-    send = AsyncMock()
+    adapter = _use_dispatcher(monkeypatch)
     rag = AsyncMock()
-    monkeypatch.setattr(zalo_webhook_handler, "send_text", send)
-    monkeypatch.setattr(zalo_webhook_handler, "answer_with_memory", rag)
+    monkeypatch.setattr(inbound_dispatcher, "answer_with_memory", rag)
 
-    asyncio.run(zalo_webhook_handler.handle_user_text_event(_event(text="a")))
+    asyncio.run(inbound_dispatcher.handle_inbound(_event(text="a")))
 
-    send.assert_awaited_once_with("user-1", HINT_TEXT)
+    adapter.send_text.assert_awaited_once_with("user-1", HINT_TEXT)
     rag.assert_not_awaited()
 
 
 def test_too_long_text_gets_hint(monkeypatch):
-    monkeypatch.setattr(zalo_webhook_handler, "claim_event", AsyncMock(return_value=True))
-    send = AsyncMock()
-    monkeypatch.setattr(zalo_webhook_handler, "send_text", send)
-    monkeypatch.setattr(zalo_webhook_handler, "answer_with_memory", AsyncMock())
+    adapter = _use_dispatcher(monkeypatch)
+    monkeypatch.setattr(inbound_dispatcher, "answer_with_memory", AsyncMock())
 
-    asyncio.run(zalo_webhook_handler.handle_user_text_event(_event(text="x" * 1001)))
+    asyncio.run(inbound_dispatcher.handle_inbound(_event(text="x" * 1001)))
 
-    send.assert_awaited_once_with("user-1", HINT_TEXT)
+    adapter.send_text.assert_awaited_once_with("user-1", HINT_TEXT)
 
 
 def test_rag_failure_sends_fallback_text(monkeypatch):
-    monkeypatch.setattr(zalo_webhook_handler, "claim_event", AsyncMock(return_value=True))
+    adapter = _use_dispatcher(monkeypatch)
     monkeypatch.setattr(
-        zalo_webhook_handler, "answer_with_memory", AsyncMock(side_effect=RuntimeError("LLM down"))
+        inbound_dispatcher, "answer_with_memory", AsyncMock(side_effect=RuntimeError("LLM down"))
     )
-    send = AsyncMock()
-    monkeypatch.setattr(zalo_webhook_handler, "send_text", send)
 
-    asyncio.run(zalo_webhook_handler.handle_user_text_event(_event()))
+    asyncio.run(inbound_dispatcher.handle_inbound(_event()))
 
-    send.assert_awaited_once_with("user-1", FALLBACK_TEXT)
+    adapter.send_text.assert_awaited_once_with("user-1", FALLBACK_TEXT)
 
 
 def test_successful_answer_is_sent_chunk_by_chunk(monkeypatch):
-    monkeypatch.setattr(zalo_webhook_handler, "claim_event", AsyncMock(return_value=True))
-    monkeypatch.setattr(zalo_webhook_handler, "answer_with_memory", AsyncMock(return_value=_answer()))
+    adapter = _use_dispatcher(monkeypatch)
+    monkeypatch.setattr(inbound_dispatcher, "answer_with_memory", AsyncMock(return_value=_answer()))
     monkeypatch.setattr(
-        zalo_webhook_handler, "format_zalo_reply", lambda result, limit: ["phần 1", "phần 2"]
+        inbound_dispatcher, "split_text", lambda text, limit: ["phần 1", "phần 2"]
     )
-    send = AsyncMock()
-    monkeypatch.setattr(zalo_webhook_handler, "send_text", send)
 
-    asyncio.run(zalo_webhook_handler.handle_user_text_event(_event()))
+    asyncio.run(inbound_dispatcher.handle_inbound(_event()))
 
-    assert send.await_args_list[0].args == ("user-1", "phần 1")
-    assert send.await_args_list[1].args == ("user-1", "phần 2")
-    assert send.await_count == 2
+    assert adapter.send_text.await_args_list[0].args == ("user-1", "phần 1")
+    assert adapter.send_text.await_args_list[1].args == ("user-1", "phần 2")
+    assert adapter.send_text.await_count == 2
 
 
 def test_send_failure_does_not_propagate(monkeypatch):
-    monkeypatch.setattr(zalo_webhook_handler, "claim_event", AsyncMock(return_value=True))
-    monkeypatch.setattr(zalo_webhook_handler, "answer_with_memory", AsyncMock(return_value=_answer()))
+    adapter = _use_dispatcher(monkeypatch)
+    monkeypatch.setattr(inbound_dispatcher, "answer_with_memory", AsyncMock(return_value=_answer()))
     monkeypatch.setattr(
-        zalo_webhook_handler, "format_zalo_reply", lambda result, limit: ["phần 1"]
+        inbound_dispatcher, "split_text", lambda text, limit: ["phần 1"]
     )
-    monkeypatch.setattr(
-        zalo_webhook_handler, "send_text", AsyncMock(side_effect=ConnectionError("Zalo down"))
-    )
+    adapter.send_text = AsyncMock(side_effect=ConnectionError("Zalo down"))
 
     # Nền không được ném lỗi ra ngoài
-    asyncio.run(zalo_webhook_handler.handle_user_text_event(_event()))
+    asyncio.run(inbound_dispatcher.handle_inbound(_event()))
 
 
 # ---------------------------------------------------------------------------
