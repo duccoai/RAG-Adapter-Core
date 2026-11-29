@@ -3,10 +3,10 @@ import logging
 from fastapi import APIRouter, BackgroundTasks, Request
 from pydantic import ValidationError
 
+from app.channels.zalo.schemas import ZaloWebhookEvent
 from app.channels.registry import get_adapter
 from app.core.config import settings
 from app.core.exceptions import AppBaseException
-from app.schemas.zalo import ZaloWebhookEvent
 from app.services.inbound_dispatcher import handle_inbound
 
 logger = logging.getLogger(__name__)

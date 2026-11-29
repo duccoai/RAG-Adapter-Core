@@ -5,8 +5,8 @@ from typing import Any
 
 from app.channels.base import InboundMessage
 from app.channels.zalo import client
+from app.channels.zalo.security import ZALO_SIGNATURE_HEADER, verify_zalo_signature
 from app.core.config import settings
-from app.core.security import ZALO_SIGNATURE_HEADER, verify_zalo_signature
 
 
 class ZaloAdapter:
