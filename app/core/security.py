@@ -31,7 +31,6 @@ def verify_zalo_signature(
         return False
 
     # Chống replay: timestamp của Zalo có thể là giây hoặc mili giây [XÁC MINH]
-    ts = int(timestamp)
     if ts > 10**11:  # mili giây -> giây
         ts //= 1000
     current = now if now is not None else time.time()

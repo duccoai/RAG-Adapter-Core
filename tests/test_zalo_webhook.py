@@ -11,11 +11,12 @@ from pydantic import SecretStr
 
 from api.v1 import zalo as zalo_api
 from app.core.config import settings
-from app.core.exceptions import AppBaseException, app_exception_handler
+from app.core.exceptions import AppBaseException, TransientServiceException, app_exception_handler
 from app.core.security import ZALO_SIGNATURE_HEADER, verify_zalo_signature
 from app.schemas.medical import MedicalResponseSchema
 from app.schemas.zalo import ZaloMessage, ZaloSender, ZaloWebhookEvent
 from app.services import zalo_webhook_handler
+from app.services import zalo_token_store
 from app.services.zalo_message import FALLBACK_TEXT, HINT_TEXT
 
 APP_ID = "app-test"
@@ -138,6 +139,49 @@ def test_verify_rejects_stale_timestamp():
         max_age_seconds=300,
     )
     assert ok is False
+
+
+def test_verify_rejects_malformed_timestamp():
+    body = b"{}"
+    ts = "not-a-timestamp"
+    ok = verify_zalo_signature(
+        raw_body=body,
+        signature_header=_sign(body, timestamp=ts),
+        app_id=APP_ID,
+        timestamp=ts,
+        oa_secret_key=OA_SECRET,
+        max_age_seconds=300,
+    )
+    assert ok is False
+
+
+def test_oauth_refresh_non_json_response_raises_transient(monkeypatch):
+    monkeypatch.setattr(settings, "ZALO_APP_ID", APP_ID)
+    monkeypatch.setattr(settings, "ZALO_APP_SECRET", SecretStr("app-secret"))
+
+    class FakeResponse:
+        status_code = 200
+
+        def json(self):
+            raise json.JSONDecodeError("Invalid JSON", "<html>", 0)
+
+    class FakeClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+
+        async def post(self, *args, **kwargs):
+            return FakeResponse()
+
+    monkeypatch.setattr(zalo_token_store.httpx, "AsyncClient", FakeClient)
+
+    with pytest.raises(TransientServiceException, match="không phải JSON hợp lệ"):
+        asyncio.run(zalo_token_store._call_oauth_refresh("refresh-token"))
 
 
 # ---------------------------------------------------------------------------

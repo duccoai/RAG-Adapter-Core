@@ -152,7 +152,11 @@ async def _call_oauth_refresh(refresh_token: str) -> TokenRecord:
     if response.status_code == 429 or response.status_code >= 500:
         raise TransientServiceException("Zalo OAuth đang tạm thời không khả dụng.")
 
-    body = response.json()
+    try:
+        body = response.json()
+    except ValueError as exc:
+        raise TransientServiceException("Phản hồi Zalo OAuth không phải JSON hợp lệ.") from exc
+
     if response.status_code != 200 or body.get("error", 0) not in (0, None):
         raise AppBaseException("Zalo từ chối làm mới token, cần cấp lại token OA.", status_code=503)
 
