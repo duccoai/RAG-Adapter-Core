@@ -14,6 +14,7 @@ from pydantic import SecretStr
 from api.v1 import zalo as zalo_api
 from app.channels.base import InboundMessage
 from app.channels.messages import FALLBACK_TEXT, HINT_TEXT
+from app.channels.registry import initialize_adapters
 from app.core.config import settings
 from app.core.exceptions import AppBaseException, TransientServiceException, app_exception_handler
 from app.channels.zalo.security import ZALO_SIGNATURE_HEADER, verify_zalo_signature
@@ -29,6 +30,7 @@ WEBHOOK_URL = "/api/v1/zalo/webhook"
 # Ứng dụng tối thiểu chỉ gắn router Zalo, không chạy lifespan nên không cần Postgres/Redis
 @pytest.fixture
 def client(monkeypatch):
+    initialize_adapters()
     monkeypatch.setattr(settings, "ZALO_OA_SECRET_KEY", SecretStr(OA_SECRET))
     monkeypatch.setattr(settings, "ZALO_WEBHOOK_SIGNATURE_MAX_AGE_SECONDS", 300)
 

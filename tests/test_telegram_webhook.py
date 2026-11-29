@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
 from api.v1 import telegram as telegram_api
+from app.channels.registry import initialize_adapters
 from app.channels.telegram.security import TELEGRAM_SECRET_HEADER
 from app.core.config import settings
 from app.core.exceptions import AppBaseException, app_exception_handler
@@ -37,6 +38,7 @@ def _body(
 
 @pytest.fixture
 def client(monkeypatch):
+    initialize_adapters()
     monkeypatch.setattr(settings, "TELEGRAM_ENABLED", True)
     monkeypatch.setattr(
         settings,

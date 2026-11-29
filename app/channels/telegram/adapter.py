@@ -7,17 +7,20 @@ from app.channels.base import InboundMessage
 from app.channels.telegram import client
 from app.channels.telegram.schemas import TelegramUpdate
 from app.channels.telegram.security import TELEGRAM_SECRET_HEADER, verify_telegram_secret
-from app.core.config import settings
 
 
 class TelegramAdapter:
     name = "telegram"
 
     def __init__(self) -> None:
+        from app.core.config import settings
+
         self.max_message_chars = settings.TELEGRAM_REPLY_MAX_CHARS
         self.dedup_ttl_seconds = settings.TELEGRAM_EVENT_DEDUP_TTL_SECONDS
 
     def verify_request(self, raw_body: bytes, headers: Mapping[str, str]) -> bool:
+        from app.core.config import settings
+
         expected = settings.TELEGRAM_WEBHOOK_SECRET
         if expected is None:
             return False
