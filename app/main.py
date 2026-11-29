@@ -14,11 +14,13 @@ from app.db.pgvector_store import close_db_pool, init_vector_db
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.channels.registry import initialize_adapters
 from app.channels.telegram.client import close_telegram_client
 from app.channels.zalo.client import close_zalo_client
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    initialize_adapters()
     # Khởi tạo extension & pool kết nối pgvector khi server khởi động
     await init_vector_db()
     await init_redis()

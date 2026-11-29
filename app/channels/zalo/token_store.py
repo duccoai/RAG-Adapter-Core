@@ -6,9 +6,7 @@ from dataclasses import asdict, dataclass
 
 import httpx
 
-from app.core.config import settings
 from app.core.exceptions import AppBaseException, TransientServiceException
-from app.db.redis_cache import get_redis
 
 logger = logging.getLogger(__name__)
 
@@ -18,6 +16,12 @@ LOCK_TTL_SECONDS = 30              # Khóa tự hết hạn nếu tiến trình 
 LOCK_WAIT_ATTEMPTS = 10            # Số lần chờ người khác làm mới xong
 LOCK_WAIT_INTERVAL_SECONDS = 0.3
 OAUTH_REFRESH_PATH = "/v4/oa/access_token"  # [XÁC MINH] endpoint làm mới token OA
+
+
+def get_redis():
+    from app.db.redis_cache import get_redis as get_redis_client
+
+    return get_redis_client()
 
 
 @dataclass(frozen=True)
@@ -35,10 +39,14 @@ class TokenRecord:
 
 
 def _token_key() -> str:
+    from app.core.config import settings
+
     return f"{settings.REDIS_KEY_PREFIX}:{TOKEN_KEY_SUFFIX}"
 
 
 def _lock_key() -> str:
+    from app.core.config import settings
+
     return f"{settings.REDIS_KEY_PREFIX}:{LOCK_KEY_SUFFIX}"
 
 
@@ -53,6 +61,8 @@ async def _write_record(record: TokenRecord) -> None:
 
 def _bootstrap_record() -> TokenRecord:
     """Lấy token ban đầu từ .env. Chỉ dùng khi Redis chưa có token."""
+    from app.core.config import settings
+
     if settings.ZALO_OA_ACCESS_TOKEN is None:
         raise AppBaseException("Chưa cấu hình token Zalo OA.", status_code=503)
     refresh = settings.ZALO_OA_REFRESH_TOKEN.get_secret_value() if settings.ZALO_OA_REFRESH_TOKEN else ""
@@ -79,6 +89,8 @@ async def get_access_token() -> str:
             record = await _read_record() or record
         except Exception as exc:  # noqa: BLE001
             logger.warning("Không ghi được token bootstrap vào Redis: %s", exc)
+
+    from app.core.config import settings
 
     leeway = settings.ZALO_TOKEN_REFRESH_LEEWAY_SECONDS
     if record.expires_at > 0 and time.time() >= record.expires_at - leeway:
@@ -133,6 +145,8 @@ async def _wait_for_other_refresh(stale_token: str) -> str:
 
 async def _call_oauth_refresh(refresh_token: str) -> TokenRecord:
     """Gọi OAuth Zalo để đổi refresh token lấy cặp token mới [XÁC MINH tên trường response]."""
+    from app.core.config import settings
+
     if not refresh_token:
         raise AppBaseException("Thiếu refresh token Zalo OA.", status_code=503)
     if settings.ZALO_APP_ID is None or settings.ZALO_APP_SECRET is None:

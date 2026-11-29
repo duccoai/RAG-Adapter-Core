@@ -4,7 +4,6 @@ from typing import Any
 import httpx
 
 from app.channels.zalo.token_store import get_access_token, refresh_access_token
-from app.core.config import settings
 from app.core.exceptions import AppBaseException, TransientServiceException
 
 logger = logging.getLogger(__name__)
@@ -19,6 +18,8 @@ _http_client: httpx.AsyncClient | None = None
 def _get_http_client() -> httpx.AsyncClient:
     global _http_client
     if _http_client is None:
+        from app.core.config import settings
+
         _http_client = httpx.AsyncClient(timeout=settings.ZALO_REQUEST_TIMEOUT)
     return _http_client
 
@@ -52,6 +53,8 @@ async def send_text(user_id: str, text: str) -> None:
 
 
 async def _post_cs_message(user_id: str, text: str, token: str) -> tuple[int, dict[str, Any]]:
+    from app.core.config import settings
+
     url = f"{settings.ZALO_API_BASE_URL}{ZALO_CS_MESSAGE_PATH}"
     payload = {"recipient": {"user_id": user_id}, "message": {"text": text}}
     try:

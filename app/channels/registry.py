@@ -1,6 +1,4 @@
 from app.channels.base import ChannelAdapter
-from app.channels.telegram.adapter import TelegramAdapter
-from app.channels.zalo import ZaloAdapter
 
 _ADAPTERS: dict[str, ChannelAdapter] = {}
 
@@ -16,5 +14,11 @@ def get_adapter(name: str) -> ChannelAdapter:
         raise KeyError(f"Channel adapter '{name}' is not registered") from None
 
 
-register_adapter(ZaloAdapter())
-register_adapter(TelegramAdapter())
+def initialize_adapters() -> None:
+    from app.channels.telegram.adapter import TelegramAdapter
+    from app.channels.zalo.adapter import ZaloAdapter
+
+    if "zalo" not in _ADAPTERS:
+        register_adapter(ZaloAdapter())
+    if "telegram" not in _ADAPTERS:
+        register_adapter(TelegramAdapter())

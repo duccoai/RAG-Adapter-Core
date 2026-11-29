@@ -3,7 +3,6 @@ from typing import Any
 
 import httpx
 
-from app.core.config import settings
 from app.core.exceptions import AppBaseException, TransientServiceException
 
 logger = logging.getLogger(__name__)
@@ -16,6 +15,8 @@ _http_client: httpx.AsyncClient | None = None
 def _get_http_client() -> httpx.AsyncClient:
     global _http_client
     if _http_client is None:
+        from app.core.config import settings
+
         _http_client = httpx.AsyncClient(timeout=settings.TELEGRAM_REQUEST_TIMEOUT)
     return _http_client
 
@@ -44,6 +45,8 @@ async def send_message(chat_id: int | str, text: str) -> None:
 
 
 def _build_send_message_url() -> str:
+    from app.core.config import settings
+
     token = settings.TELEGRAM_BOT_TOKEN
     bot_token = token.get_secret_value().strip() if token else ""
     if not bot_token:

@@ -6,17 +6,20 @@ from typing import Any
 from app.channels.base import InboundMessage
 from app.channels.zalo import client
 from app.channels.zalo.security import ZALO_SIGNATURE_HEADER, verify_zalo_signature
-from app.core.config import settings
 
 
 class ZaloAdapter:
     name = "zalo"
 
     def __init__(self) -> None:
+        from app.core.config import settings
+
         self.max_message_chars = settings.ZALO_REPLY_MAX_CHARS
         self.dedup_ttl_seconds = settings.ZALO_EVENT_DEDUP_TTL_SECONDS
 
     def verify_request(self, raw_body: bytes, headers: Mapping[str, str]) -> bool:
+        from app.core.config import settings
+
         secret = settings.ZALO_OA_SECRET_KEY
         if secret is None:
             return False
