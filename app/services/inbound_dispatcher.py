@@ -16,7 +16,7 @@ TEXT_MAX_CHARS = 1000
 
 async def claim_inbound(message: InboundMessage, adapter: ChannelAdapter) -> bool:
     """Claim message_id for this channel; Redis failures are fail-open."""
-    key = f"{settings.REDIS_KEY_PREFIX}:{adapter.name}:event:{message.message_id}"
+    key = f"{settings.REDIS_KEY_PREFIX}:channel:{adapter.name}:event:{message.message_id}"
     try:
         claimed = await get_redis().set(
             key,
