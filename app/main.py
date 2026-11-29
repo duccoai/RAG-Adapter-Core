@@ -14,7 +14,7 @@ from app.db.pgvector_store import close_db_pool, init_vector_db
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.services.zalo_service import close_zalo_client
+from app.channels.zalo.client import close_zalo_client
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):

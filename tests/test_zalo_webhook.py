@@ -16,10 +16,10 @@ from app.channels.base import InboundMessage
 from app.channels.messages import FALLBACK_TEXT, HINT_TEXT
 from app.core.config import settings
 from app.core.exceptions import AppBaseException, TransientServiceException, app_exception_handler
-from app.core.security import ZALO_SIGNATURE_HEADER, verify_zalo_signature
+from app.channels.zalo.security import ZALO_SIGNATURE_HEADER, verify_zalo_signature
 from app.schemas.medical import MedicalResponseSchema
 from app.services import inbound_dispatcher
-from app.services import zalo_token_store
+from app.channels.zalo import token_store as zalo_token_store
 
 APP_ID = "app-test"
 OA_SECRET = "oa-secret-test"

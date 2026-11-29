@@ -7,8 +7,8 @@ from pydantic import SecretStr
 
 from app.core.config import settings
 from app.core.exceptions import AppBaseException, TransientServiceException
-from app.services import zalo_token_store
-from app.services.zalo_token_store import TokenRecord
+from app.channels.zalo import token_store as zalo_token_store
+from app.channels.zalo.token_store import TokenRecord
 
 ENV_ACCESS = "env-access-token"
 ENV_REFRESH = "env-refresh-token"

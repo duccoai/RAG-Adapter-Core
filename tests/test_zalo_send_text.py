@@ -6,7 +6,7 @@ import pytest
 
 from app.core.config import settings
 from app.core.exceptions import AppBaseException, TransientServiceException
-from app.services import zalo_service
+from app.channels.zalo import client as zalo_client
 
 OLD_TOKEN = "old-token"
 NEW_TOKEN = "new-token"
@@ -25,7 +25,7 @@ def _response(status: int, body: dict | None = None, raw: bytes | None = None) -
 def post(monkeypatch):
     """Client HTTP giả; mỗi test gán side_effect là danh sách response hoặc exception."""
     mock_post = AsyncMock()
-    monkeypatch.setattr(zalo_service, "_get_http_client", lambda: type("C", (), {"post": mock_post})())
+    monkeypatch.setattr(zalo_client, "_get_http_client", lambda: type("C", (), {"post": mock_post})())
     monkeypatch.setattr(settings, "ZALO_API_BASE_URL", "https://openapi.zalo.me")
     return mock_post
 
@@ -34,15 +34,15 @@ def post(monkeypatch):
 def tokens(monkeypatch):
     get = AsyncMock(return_value=OLD_TOKEN)
     refresh = AsyncMock(return_value=NEW_TOKEN)
-    monkeypatch.setattr(zalo_service, "get_access_token", get)
-    monkeypatch.setattr(zalo_service, "refresh_access_token", refresh)
+    monkeypatch.setattr(zalo_client, "get_access_token", get)
+    monkeypatch.setattr(zalo_client, "refresh_access_token", refresh)
     return type("T", (), {"get": get, "refresh": refresh})
 
 
 def test_success_posts_expected_url_header_and_body(post, tokens):
     post.return_value = _response(200, {"error": 0, "message": "Success"})
 
-    asyncio.run(zalo_service.send_text(USER_ID, TEXT))
+    asyncio.run(zalo_client.send_text(USER_ID, TEXT))
 
     post.assert_awaited_once()
     args, kwargs = post.await_args
@@ -58,7 +58,7 @@ def test_expired_token_refreshes_once_and_retries(post, tokens):
         _response(200, {"error": 0}),
     ]
 
-    asyncio.run(zalo_service.send_text(USER_ID, TEXT))
+    asyncio.run(zalo_client.send_text(USER_ID, TEXT))
 
     tokens.refresh.assert_awaited_once_with(OLD_TOKEN)
     assert post.await_count == 2
@@ -72,7 +72,7 @@ def test_token_still_invalid_after_refresh_raises_business_error(post, tokens):
     ]
 
     with pytest.raises(AppBaseException) as exc:
-        asyncio.run(zalo_service.send_text(USER_ID, TEXT))
+        asyncio.run(zalo_client.send_text(USER_ID, TEXT))
 
     assert exc.value.retryable is False
     assert post.await_count == 2
@@ -84,7 +84,7 @@ def test_refresh_failure_propagates(post, tokens):
     tokens.refresh.side_effect = TransientServiceException("refresh failed")
 
     with pytest.raises(TransientServiceException):
-        asyncio.run(zalo_service.send_text(USER_ID, TEXT))
+        asyncio.run(zalo_client.send_text(USER_ID, TEXT))
 
     assert post.await_count == 1
 
@@ -93,7 +93,7 @@ def test_http_429_raises_transient(post, tokens):
     post.return_value = _response(429, {"error": -429})
 
     with pytest.raises(TransientServiceException):
-        asyncio.run(zalo_service.send_text(USER_ID, TEXT))
+        asyncio.run(zalo_client.send_text(USER_ID, TEXT))
 
     tokens.refresh.assert_not_awaited()
 
@@ -102,21 +102,21 @@ def test_http_500_raises_transient(post, tokens):
     post.return_value = _response(500, raw=b"<html>server error</html>")
 
     with pytest.raises(TransientServiceException):
-        asyncio.run(zalo_service.send_text(USER_ID, TEXT))
+        asyncio.run(zalo_client.send_text(USER_ID, TEXT))
 
 
 def test_non_json_200_body_is_treated_as_error(post, tokens):
     post.return_value = _response(200, raw=b"not json")
 
     with pytest.raises(AppBaseException):
-        asyncio.run(zalo_service.send_text(USER_ID, TEXT))
+        asyncio.run(zalo_client.send_text(USER_ID, TEXT))
 
 
 def test_zalo_business_error_does_not_refresh_token(post, tokens):
     post.return_value = _response(200, {"error": -201, "message": "user not found"})
 
     with pytest.raises(AppBaseException) as exc:
-        asyncio.run(zalo_service.send_text(USER_ID, TEXT))
+        asyncio.run(zalo_client.send_text(USER_ID, TEXT))
 
     assert "-201" in exc.value.message
     tokens.refresh.assert_not_awaited()
@@ -126,4 +126,4 @@ def test_network_error_raises_transient(post, tokens):
     post.side_effect = httpx.ConnectError("boom")
 
     with pytest.raises(TransientServiceException):
-        asyncio.run(zalo_service.send_text(USER_ID, TEXT))
+        asyncio.run(zalo_client.send_text(USER_ID, TEXT))

@@ -4,9 +4,9 @@ from datetime import datetime, timezone
 from typing import Any
 
 from app.channels.base import InboundMessage
+from app.channels.zalo import client
+from app.channels.zalo.security import ZALO_SIGNATURE_HEADER, verify_zalo_signature
 from app.core.config import settings
-from app.core.security import ZALO_SIGNATURE_HEADER, verify_zalo_signature
-from app.services import zalo_service
 
 
 class ZaloAdapter:
@@ -75,4 +75,4 @@ class ZaloAdapter:
         )
 
     async def send_text(self, recipient_id: str, text: str) -> None:
-        await zalo_service.send_text(recipient_id, text)
+        await client.send_text(recipient_id, text)

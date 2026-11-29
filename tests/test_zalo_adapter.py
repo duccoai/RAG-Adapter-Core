@@ -9,7 +9,7 @@ from pydantic import SecretStr
 from app.channels.base import InboundMessage
 from app.channels.zalo.adapter import ZaloAdapter
 from app.core.config import settings
-from app.core.security import ZALO_SIGNATURE_HEADER
+from app.channels.zalo.security import ZALO_SIGNATURE_HEADER
 
 APP_ID = "app-test"
 OA_SECRET = "oa-secret-test"

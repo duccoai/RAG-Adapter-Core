@@ -24,7 +24,7 @@ def verify_zalo_signature(
     if not signature_header or not signature_header.startswith("mac="):
         return False
 
-    # bọc thêm try except để tránh crash khi timestamp không phải số 
+    # bọc thêm try except để tránh crash khi timestamp không phải số
     try:
         ts = int(timestamp)
     except (TypeError, ValueError):
