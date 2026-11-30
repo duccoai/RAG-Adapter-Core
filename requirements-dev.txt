@@ -1,5 +1,4 @@
 # Development dependencies
-python_version >= "3.10"
 -r requirements.txt
 iniconfig==2.3.1
 pluggy==1.7.0
