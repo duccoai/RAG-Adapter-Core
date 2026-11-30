@@ -25,6 +25,7 @@
 | TD-14 | Điều tiết embedding | Hai chiến lược retry và pacing cho query và batch |
 | TD-15 | Cấu hình | pydantic-settings đọc từ `.env` |
 | TD-16 | Nạp tài liệu | Script CLI thay vì worker hay endpoint |
+| TD-17 | Xử lý webhook | Redis Streams + worker độc lập, retry ít nhất một lần |
 
 ---
 
@@ -225,3 +226,15 @@
   - Không có API để quản trị viên nạp tài liệu.
   - Không có trạng thái tiến trình được lưu lại ngoài log console.
   - Cần thao tác trên máy chủ để cập nhật dữ liệu.
+
+---
+
+## TD-17. Xử lý inbound bằng Redis Streams và worker riêng
+
+- **Bối cảnh:** `BackgroundTasks` chạy trong process web nên có thể mất message khi container dừng hoặc request xử lý kéo dài.
+- **Quyết định:** Webhook xác thực rồi claim dedup và `XADD` message vào Redis Stream trong một Lua script. Worker độc lập đọc consumer group, `XACK` sau khi xử lý và gửi tin thành công; message lỗi được nhận lại qua `XAUTOCLAIM`.
+- **Bằng chứng:** `app/services/inbound_queue.py`, `app/worker.py`, `docker-compose.yml`.
+- **Hệ quả:**
+  - Redis AOF và volume lưu queue qua lần khởi động lại container; lỗi enqueue được trả ra để webhook provider có thể retry.
+  - Xử lý là ít nhất một lần, không bảo đảm gửi đúng một lần nếu worker dừng sau khi gửi nhưng trước `XACK`.
+  - Worker giữ message lỗi ở trạng thái pending và retry sau `INBOUND_QUEUE_RETRY_DELAY_SECONDS`.

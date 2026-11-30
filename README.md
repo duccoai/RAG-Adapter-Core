@@ -9,7 +9,7 @@ Tài liệu nạp vào hệ thống là PDF bất kỳ. Repo đi kèm một tài
 ## Điểm nổi bật
 
 - **Kiến trúc đa kênh:** `ChannelAdapter` là một Protocol thống nhất gồm xác thực webhook, phân tích sự kiện, gửi tin và giới hạn độ dài. Zalo và Telegram đều implement interface này và được đăng ký qua registry.
-- **Xử lý webhook an toàn:** kiểm tra chữ ký (Zalo) hoặc secret token (Telegram) trước khi xử lý. Webhook trả 200 ngay và xử lý nền, còn trả lời trùng được chặn bằng Redis `SET NX` theo `message_id`.
+- **Xử lý webhook bền vững:** xác thực chữ ký (Zalo) hoặc secret token (Telegram), sau đó ghi sự kiện vào Redis Streams cùng thao tác chống trùng nguyên tử. Worker độc lập xử lý và chỉ `XACK` khi LLM và gửi tin thành công; sự kiện lỗi được giữ lại để retry.
 - **Trả lời có căn cứ:** chỉ dùng các đoạn tài liệu truy xuất được. Nếu không có đoạn nào vượt ngưỡng similarity 0.5, hệ thống từ chối trả lời thay vì để LLM tự suy đoán.
 - **Đầu ra có cấu trúc:** câu trả lời được ép theo JSON schema bằng Pydantic, gồm nội dung, nguồn, cảnh báo và trường `urgency_flag`.
 - **Bộ nhớ hội thoại và cache:** lịch sử hỏi-đáp theo người dùng lưu trong Redis với TTL. Câu trả lời cho câu hỏi không có ngữ cảnh được cache.
@@ -22,12 +22,14 @@ Tài liệu nạp vào hệ thống là PDF bất kỳ. Repo đi kèm một tài
 
 ```text
   HTTP client ─────────────► POST /api/v1/chat ────────────────┐
-  Zalo OA ───webhook───────► POST /api/v1/zalo/webhook ───┐    │
-  Telegram ──webhook───────► POST /api/v1/telegram/webhook┤    │
-                                                          ▼    ▼
-                    ChannelAdapter (verify_request, parse_update, send_text)
+  Zalo OA ───webhook───────► POST /api/v1/zalo/webhook ───┐
+  Telegram ──webhook───────► POST /api/v1/telegram/webhook┤
                                                           ▼
-                              Dispatcher: chống trùng, kiểm tra độ dài
+             Xác thực + chống trùng nguyên tử + Redis Stream
+                                                          ▼
+                    Worker độc lập (Redis consumer group)
+                                                          ▼
+                    ChannelAdapter + Dispatcher: kiểm tra độ dài
                                                           ▼
                        Lịch sử hội thoại + cache câu trả lời (Redis)
                                                           ▼
@@ -112,6 +114,7 @@ Channel Adapter tự động từ chối nội dung không phải văn bản nh�
 │   └── router.py          Gom các router vào /api/v1
 ├── app/
 │   ├── main.py            Khởi tạo FastAPI, lifespan, middleware, handler lỗi, /health
+│   ├── worker.py          Worker Redis Streams độc lập cho webhook inbound
 │   ├── core/              Cấu hình (Settings) và exception dùng chung
 │   ├── channels/
 │   │   ├── base.py        Protocol ChannelAdapter và InboundMessage
@@ -120,13 +123,13 @@ Channel Adapter tự động từ chối nội dung không phải văn bản nh�
 │   │   └── telegram/      Adapter, client Bot API, schema Update, xác thực secret
 │   ├── db/                Connection pool, DDL, upsert và tìm kiếm vector
 │   ├── schemas/           Schema request/response và output LLM
-│   └── services/          RAG engine, embedding, ingestion, bộ nhớ hội thoại, dispatcher
+│   └── services/          RAG, embedding, ingestion, conversation memory, inbound queue/dispatcher
 ├── scripts/
 │   ├── ingest_pdfs.py          Nạp toàn bộ PDF trong data/raw_pdfs
 │   └── set_telegram_webhook.py Đăng ký webhook Telegram (chạy một lần)
 ├── tests/                 Test pytest cho RAG, adapter và webhook, ingestion, bộ nhớ
 ├── docs/                  Tài liệu kỹ thuật
-├── docker-compose.yml     API, PostgreSQL + pgvector và Redis
+├── docker-compose.yml     API, worker, PostgreSQL + pgvector và Redis
 ├── .env.example           Mẫu biến môi trường
 └── requirements.txt       Phụ thuộc Python
 ```
@@ -143,6 +146,8 @@ docker compose up -d --build
 docker compose ps
 Invoke-RestMethod http://localhost:8000/health
 ```
+
+Webhook chỉ xác thực và enqueue vào Redis Streams. Worker chạy riêng trong service `worker`; message lỗi sẽ ở trạng thái pending và được worker nhận lại sau `INBOUND_QUEUE_RETRY_DELAY_SECONDS` (mặc định 180 giây). Do cơ chế retry theo ít nhất một lần, gửi tin thành công nhưng tiến trình chết trước `XACK` có thể khiến lần xử lý sau gửi trùng.
 
 Đặt các PDF cần nạp vào `data/raw_pdfs/`, rồi chạy ingestion bên trong container:
 
@@ -175,6 +180,13 @@ python scripts/ingest_pdfs.py
 uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 ```
 
+Chạy worker trong một cửa sổ PowerShell khác:
+
+```powershell
+.\.venv\Scripts\Activate.ps1
+python -m app.worker
+```
+
 Script tự tạo extension `vector`, bảng `medical_documents` và chỉ mục HNSW. Nên hoàn tất ingestion trước khi gọi `/api/v1/chat`, vì ứng dụng không tự nạp dữ liệu. Mở `http://localhost:8000/docs` để dùng Swagger UI.
 
 Chạy test:
@@ -195,6 +207,7 @@ Chỉ liệt kê tên biến. Giá trị thật không được ghi vào README 
 | `POSTGRES_PASSWORD` | Có | Mật khẩu PostgreSQL |
 | `POSTGRES_SERVER`, `POSTGRES_PORT`, `POSTGRES_USER`, `POSTGRES_DB` | Không | Kết nối PostgreSQL, có giá trị mặc định |
 | `REDIS_URL`, `REDIS_KEY_PREFIX` | Không | Kết nối và tiền tố khóa Redis |
+| `INBOUND_QUEUE_RETRY_DELAY_SECONDS` | Không | Thời gian chờ trước khi worker nhận lại message pending (mặc định 180 giây) |
 | `TELEGRAM_ENABLED` | Không | Bật kênh Telegram, mặc định `false` |
 | `TELEGRAM_BOT_TOKEN` | Khi bật Telegram | Token từ BotFather |
 | `TELEGRAM_WEBHOOK_SECRET` | Khi bật Telegram | Chuỗi 1-256 ký tự `[A-Za-z0-9_-]`, khớp với `secret_token` khi đăng ký webhook |
