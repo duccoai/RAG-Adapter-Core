@@ -49,7 +49,7 @@ async def prepare_inbound(
     return result, chunks
 
 
-async def send_inbound_chunks(
+async def _send_inbound_chunks(
     message: InboundMessage,
     chunks: list[str],
     *,
@@ -64,9 +64,22 @@ async def send_inbound_chunks(
             await on_chunk_sent(index + 1)
 
 
-async def handle_inbound(message: InboundMessage) -> None:
-    _, chunks = await prepare_inbound(message)
-    await send_inbound_chunks(message, chunks)
+async def handle_inbound(
+    message: InboundMessage,
+    *,
+    chunks: list[str] | None = None,
+    sent_chunks: int = 0,
+    persist_history: bool = True,
+    on_chunk_sent: Callable[[int], Awaitable[None]] | None = None,
+) -> None:
+    if chunks is None:
+        _, chunks = await prepare_inbound(message, persist_history=persist_history)
+    await _send_inbound_chunks(
+        message,
+        chunks,
+        sent_chunks=sent_chunks,
+        on_chunk_sent=on_chunk_sent,
+    )
 
 
 async def _safe_send(adapter: ChannelAdapter, recipient_id: str, text: str) -> None:

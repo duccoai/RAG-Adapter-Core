@@ -21,9 +21,9 @@ from app.db.redis_cache import close_redis, get_redis
 from app.schemas.medical import MedicalResponseSchema
 from app.services.chat_memory import append_turn_once
 from app.services.inbound_dispatcher import (
+    handle_inbound,
     memory_user_id,
     prepare_inbound,
-    send_inbound_chunks,
 )
 from app.services.inbound_queue import (
     deserialize_inbound,
@@ -45,7 +45,7 @@ _DEAD_LETTER_SCRIPT = """
 if redis.call("SET", KEYS[1], "1", "NX", "EX", ARGV[1]) then
     local entry_id = redis.pcall(
         "XADD", KEYS[2], "*",
-        "payload", ARGV[2],
+        "data", ARGV[2],
         "source_entry_id", ARGV[3],
         "attempts", ARGV[4],
         "error_type", ARGV[5],
@@ -164,7 +164,7 @@ async def _process_delivery(
     redis: Redis,
     fields: Mapping[str, str],
 ) -> None:
-    message = deserialize_inbound(fields["payload"])
+    message = deserialize_inbound(_stream_data(fields))
     state_key = _job_state_key(message.channel, message.message_id)
     state = await _load_or_prepare(redis, state_key, message)
     result_json = state["result"]
@@ -184,10 +184,11 @@ async def _process_delivery(
         state["sent_chunks"] = sent_chunks
         await _save_job_state(redis, state_key, state)
 
-    await send_inbound_chunks(
+    await handle_inbound(
         message,
-        state["chunks"],
+        chunks=state["chunks"],
         sent_chunks=state["sent_chunks"],
+        persist_history=False,
         on_chunk_sent=record_sent_chunks,
     )
 
@@ -282,6 +283,15 @@ def _dead_letter_stream_key() -> str:
     return f"{inbound_stream_key()}:dead"
 
 
+def _stream_data(fields: Mapping[str, str]) -> str:
+    data = fields.get("data")
+    if data is None:
+        data = fields.get("payload")
+    if data is None:
+        raise ValueError("Inbound stream entry is missing its data field.")
+    return data
+
+
 async def _write_dead_letter(
     redis: Redis,
     entry_id: str,
@@ -296,7 +306,7 @@ async def _write_dead_letter(
         _dead_letter_marker_key(entry_id),
         _dead_letter_stream_key(),
         settings.INBOUND_JOB_STATE_TTL_SECONDS,
-        fields.get("payload", ""),
+        _stream_data(fields),
         entry_id,
         attempts,
         type(exc).__name__,
@@ -306,7 +316,7 @@ async def _write_dead_letter(
 
 async def _notify_dead_letter(fields: Mapping[str, str], entry_id: str) -> None:
     try:
-        message = deserialize_inbound(fields["payload"])
+        message = deserialize_inbound(_stream_data(fields))
         from app.channels.registry import get_adapter
 
         await get_adapter(message.channel).send_text(message.sender_id, FALLBACK_TEXT)
