@@ -2,6 +2,8 @@ import asyncio
 import json
 from unittest.mock import AsyncMock
 
+import pytest
+
 from app.core.config import settings
 from app.services import chat_memory
 
@@ -10,6 +12,7 @@ class FakeRedis:
     def __init__(self):
         self.items = []
         self.expiry = None
+        self.deleted_key = None
 
     async def lrange(self, _key, _start, _end):
         return list(self.items)
@@ -19,6 +22,10 @@ class FakeRedis:
             self.items.extend(items)
             self.expiry = int(expiry)
         return list(self.items)
+
+    async def delete(self, key):
+        self.deleted_key = key
+        return 1
 
 
 def test_cache_miss_restores_recent_postgres_turns_in_order(monkeypatch):
@@ -53,3 +60,27 @@ def test_cache_miss_restores_recent_postgres_turns_in_order(monkeypatch):
         limit=settings.REDIS_MEMORY_MAX_TURNS,
         within_seconds=settings.REDIS_MEMORY_TTL_SECONDS,
     )
+
+
+@pytest.mark.parametrize("failure_source", ["redis", "postgres"])
+def test_reset_raises_if_either_store_delete_fails(monkeypatch, failure_source):
+    redis = FakeRedis()
+    redis_delete = AsyncMock(
+        side_effect=RuntimeError("redis delete failed")
+        if failure_source == "redis"
+        else None
+    )
+    redis.delete = redis_delete
+    postgres_delete = AsyncMock(
+        side_effect=RuntimeError("postgres delete failed")
+        if failure_source == "postgres"
+        else None
+    )
+    monkeypatch.setattr(chat_memory, "get_redis", lambda: redis)
+    monkeypatch.setattr(chat_memory, "delete_chat_turns", postgres_delete)
+
+    with pytest.raises(RuntimeError):
+        asyncio.run(chat_memory.clear_history("test-user"))
+
+    redis_delete.assert_awaited_once_with(chat_memory._memory_key("test-user"))
+    postgres_delete.assert_awaited_once_with("test-user")

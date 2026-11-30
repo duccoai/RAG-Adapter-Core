@@ -10,3 +10,6 @@ CREATE TABLE IF NOT EXISTS chat_turns (
 
 CREATE INDEX IF NOT EXISTS idx_chat_turns_user_created_at
     ON chat_turns (user_key, created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_chat_turns_created_at
+    ON chat_turns (created_at);

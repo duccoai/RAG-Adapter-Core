@@ -27,6 +27,8 @@ class Settings(BaseSettings):
     POSTGRES_USER: str = "postgres"
     POSTGRES_PASSWORD: str = Field(..., description="PostgreSQL password (required)")
     POSTGRES_DB: str = "medical_db"
+    CHAT_HISTORY_RETENTION_DAYS: int = Field(default=30, gt=0)
+    CHAT_HISTORY_CLEANUP_INTERVAL_SECONDS: int = Field(default=86400, gt=0)
 
 
 

@@ -135,3 +135,19 @@ def test_reset_only_clears_http_namespaced_memory_key(client, monkeypatch):
 
     assert response.status_code == 200
     clear_history.assert_awaited_once_with("http:telegram:1")
+
+
+def test_reset_does_not_report_success_when_storage_delete_fails(client, monkeypatch):
+    monkeypatch.setattr(settings, "CHAT_API_KEY", SecretStr(API_KEY))
+    monkeypatch.setattr(
+        chat_api,
+        "clear_history",
+        AsyncMock(side_effect=RuntimeError("storage delete failed")),
+    )
+
+    with pytest.raises(RuntimeError, match="storage delete failed"):
+        client.post(
+            RESET_URL,
+            headers={"X-API-Key": API_KEY},
+            json={"user_id": "telegram:1"},
+        )

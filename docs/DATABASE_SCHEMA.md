@@ -161,5 +161,6 @@ Trong luồng nạp, `delete_existing_source` chạy trước khi embedding. N�
 
 - Migration SQL nằm trong `migrations/` và chạy qua `python -m scripts.migrate`.
 - `chat_turns` được tạo bởi `migrations/001_chat_history.sql`; ràng buộc UNIQUE trên `(user_key, request_id)` bảo đảm mỗi yêu cầu chỉ ghi một lượt cho từng người dùng.
+- Ứng dụng định kỳ xóa `chat_turns` cũ hơn `CHAT_HISTORY_RETENTION_DAYS` (mặc định 30 ngày).
 - Schema được tạo bằng `CREATE ... IF NOT EXISTS` trong `init_vector_db()`. Hàm này được gọi từ `scripts/ingest_pdfs.py` và `tests/test_phase5_vectorstore.py`, không được gọi khi app khởi động.
 - Các thay đổi không tương thích ngược (ví dụ đổi `EMBEDDING_DIMENSIONS`) không được tự động áp dụng. Cần xóa hoặc tạo lại bảng thủ công.

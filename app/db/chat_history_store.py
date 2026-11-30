@@ -29,6 +29,11 @@ _SELECT_RECENT_CHAT_TURNS_SQL = """
     ) AS recent_turns
     ORDER BY created_at ASC, id ASC
 """
+_DELETE_CHAT_TURNS_SQL = "DELETE FROM chat_turns WHERE user_key = $1"
+_DELETE_EXPIRED_CHAT_TURNS_SQL = """
+    DELETE FROM chat_turns
+    WHERE created_at < NOW() - make_interval(days => $1)
+"""
 
 
 class ChatHistoryPersistenceError(RuntimeError):
@@ -86,3 +91,19 @@ async def load_recent_chat_turns(
         (row["user_message"], row["assistant_message"])
         for row in rows
     ]
+
+
+async def delete_chat_turns(user_key: str) -> None:
+    pool = await get_db_pool()
+    async with pool.acquire() as connection:
+        await connection.execute(_DELETE_CHAT_TURNS_SQL, user_key)
+
+
+async def delete_expired_chat_turns(retention_days: int) -> int:
+    pool = await get_db_pool()
+    async with pool.acquire() as connection:
+        status = await connection.execute(
+            _DELETE_EXPIRED_CHAT_TURNS_SQL,
+            retention_days,
+        )
+    return int(status.rsplit(" ", 1)[-1])

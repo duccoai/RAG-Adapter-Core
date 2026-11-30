@@ -1,9 +1,10 @@
+import asyncio
 import hashlib
 import json
 import logging
 
 from app.core.config import settings
-from app.db.chat_history_store import load_recent_chat_turns
+from app.db.chat_history_store import delete_chat_turns, load_recent_chat_turns
 from app.db.redis_cache import get_redis
 
 logger = logging.getLogger(__name__)
@@ -160,5 +161,16 @@ async def append_turn_once(
 
 
 async def clear_history(user_id: str) -> None:
-    """Xóa hội thoại của một user (dùng cho endpoint reset ở bước 7)."""
-    await get_redis().delete(_memory_key(user_id))
+    """Clear a user's Redis and PostgreSQL conversation history."""
+
+    async def clear_redis_history() -> None:
+        await get_redis().delete(_memory_key(user_id))
+
+    results = await asyncio.gather(
+        clear_redis_history(),
+        delete_chat_turns(user_id),
+        return_exceptions=True,
+    )
+    for result in results:
+        if isinstance(result, BaseException):
+            raise result

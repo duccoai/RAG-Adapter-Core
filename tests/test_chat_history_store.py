@@ -90,3 +90,44 @@ def test_load_recent_chat_turns_limits_window_and_returns_ordered_rows(monkeypat
     assert "ORDER BY created_at ASC, id ASC" in sql
     assert parameters == ["test-user", 86400.0, 5]
     assert result == [("old question", "old answer"), ("new question", "new answer")]
+
+
+def test_delete_chat_turns_scopes_delete_to_user(monkeypatch):
+    connection = SimpleNamespace(execute=AsyncMock(return_value="DELETE 2"))
+
+    @asynccontextmanager
+    async def acquire():
+        yield connection
+
+    monkeypatch.setattr(
+        chat_history_store,
+        "get_db_pool",
+        AsyncMock(return_value=SimpleNamespace(acquire=acquire)),
+    )
+
+    asyncio.run(chat_history_store.delete_chat_turns("http:user-1"))
+
+    sql, user_key = connection.execute.await_args.args
+    assert sql == "DELETE FROM chat_turns WHERE user_key = $1"
+    assert user_key == "http:user-1"
+
+
+def test_delete_expired_chat_turns_uses_configured_retention_days(monkeypatch):
+    connection = SimpleNamespace(execute=AsyncMock(return_value="DELETE 7"))
+
+    @asynccontextmanager
+    async def acquire():
+        yield connection
+
+    monkeypatch.setattr(
+        chat_history_store,
+        "get_db_pool",
+        AsyncMock(return_value=SimpleNamespace(acquire=acquire)),
+    )
+
+    deleted = asyncio.run(chat_history_store.delete_expired_chat_turns(30))
+
+    sql, retention_days = connection.execute.await_args.args
+    assert "created_at < NOW() - make_interval(days => $1)" in sql
+    assert retention_days == 30
+    assert deleted == 7
