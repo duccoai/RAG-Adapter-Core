@@ -99,8 +99,9 @@ def test_http_429_raises_transient(post, tokens):
     tokens.refresh.assert_not_awaited()
 
 
-def test_http_500_raises_transient(post, tokens):
+def test_http_500_raises_transient(post, tokens, monkeypatch):
     post.return_value = _response(500, raw=b"<html>server error</html>")
+    monkeypatch.setattr(zalo_client.asyncio, "sleep", AsyncMock())
 
     with pytest.raises(TransientServiceException):
         asyncio.run(zalo_client.send_text(USER_ID, TEXT))
@@ -140,8 +141,9 @@ def test_zalo_business_error_does_not_refresh_token(post, tokens):
     tokens.refresh.assert_not_awaited()
 
 
-def test_network_error_raises_transient(post, tokens):
+def test_network_error_raises_transient(post, tokens, monkeypatch):
     post.side_effect = httpx.ConnectError("boom")
+    monkeypatch.setattr(zalo_client.asyncio, "sleep", AsyncMock())
 
     with pytest.raises(TransientServiceException):
         asyncio.run(zalo_client.send_text(USER_ID, TEXT))

@@ -29,8 +29,15 @@ def _ok_response() -> MagicMock:
     return response
 
 
+@pytest.fixture
+def instant_retry_sleep(monkeypatch):
+    sleep = AsyncMock()
+    monkeypatch.setattr(rag_engine.asyncio, "sleep", sleep)
+    return sleep
+
+
 @pytest.mark.parametrize("code", [503, 504])
-def test_falls_back_to_next_model_on_overload(code):
+def test_falls_back_to_next_model_on_overload(code, instant_retry_sleep):
     mock_generate = AsyncMock(
         side_effect=[_api_error(code), _api_error(code), _ok_response()]
     )
@@ -46,7 +53,7 @@ def test_falls_back_to_next_model_on_overload(code):
     ]
 
 
-def test_raises_when_all_models_overloaded():
+def test_raises_when_all_models_overloaded(instant_retry_sleep):
     mock_generate = AsyncMock(
         side_effect=[_api_error(503)] * (len(rag_engine.LLM_MODELS) * 2)
     )
@@ -91,7 +98,10 @@ def test_invalid_response_schema_raises_non_retryable_error():
     "transport_error",
     [httpx.ConnectTimeout, httpx2.ConnectTimeout],
 )
-def test_falls_back_to_next_model_on_transport_error(transport_error):
+def test_falls_back_to_next_model_on_transport_error(
+    transport_error,
+    instant_retry_sleep,
+):
     mock_generate = AsyncMock(
         side_effect=[
             transport_error("connection timed out"),
@@ -111,7 +121,7 @@ def test_falls_back_to_next_model_on_transport_error(transport_error):
     ]
 
 
-def test_raises_retryable_error_when_all_models_time_out():
+def test_raises_retryable_error_when_all_models_time_out(instant_retry_sleep):
     mock_generate = AsyncMock(
         side_effect=[httpx2.ConnectTimeout("connection timed out")]
         * (len(rag_engine.LLM_MODELS) * 2)

@@ -220,8 +220,10 @@ def _response(status_code: int, body: dict) -> httpx.Response:
 def test_send_message_classifies_429_and_500_as_transient(
     telegram_post,
     status_code,
+    monkeypatch,
 ):
     telegram_post.return_value = _response(status_code, {"ok": False})
+    monkeypatch.setattr(telegram_client.asyncio, "sleep", AsyncMock())
 
     with pytest.raises(TransientServiceException):
         asyncio.run(telegram_client.send_message("5678", "Hello"))
