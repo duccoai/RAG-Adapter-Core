@@ -166,6 +166,7 @@ def test_dispatcher_uses_telegram_memory_namespace(adapter, monkeypatch):
     answer.assert_awaited_once_with(
         user_id="telegram:5678",
         message="How can I sleep?",
+        persist_history=True,
     )
     send_text.assert_awaited_once()
 

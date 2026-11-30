@@ -116,6 +116,22 @@ def test_webhook_accepts_valid_update_and_queues_message(client, monkeypatch):
     assert message.text == "How can I sleep better?"
 
 
+def test_webhook_returns_503_when_queue_write_fails(client, monkeypatch):
+    async def fail_enqueue(*_args):
+        raise AppBaseException(
+            "queue unavailable",
+            status_code=503,
+            retryable=True,
+        )
+
+    monkeypatch.setattr(telegram_api, "claim_inbound", fail_enqueue)
+
+    response = _post(client, _body())
+
+    assert response.status_code == 503
+    assert response.json()["retryable"] is True
+
+
 def test_webhook_ignores_duplicate_message(client, monkeypatch):
     claim = AsyncMock(return_value=False)
     monkeypatch.setattr(telegram_api, "claim_inbound", claim)

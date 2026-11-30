@@ -283,6 +283,22 @@ def test_webhook_queues_valid_text_event(client, monkeypatch):
     assert message.text == "Đau đầu nên làm gì?"
 
 
+def test_webhook_returns_503_when_queue_write_fails(client, monkeypatch):
+    async def fail_enqueue(*_args):
+        raise AppBaseException(
+            "queue unavailable",
+            status_code=503,
+            retryable=True,
+        )
+
+    monkeypatch.setattr(zalo_api, "claim_inbound", fail_enqueue)
+
+    response = _signed_post(client, _body())
+
+    assert response.status_code == 503
+    assert response.json()["retryable"] is True
+
+
 # ---------------------------------------------------------------------------
 # 3. Xử lý hàng đợi inbound (app/services/inbound_dispatcher.py)
 # ---------------------------------------------------------------------------
