@@ -126,55 +126,58 @@ Channel Adapter tự động từ chối nội dung không phải văn bản nh�
 │   └── set_telegram_webhook.py Đăng ký webhook Telegram (chạy một lần)
 ├── tests/                 Test pytest cho RAG, adapter và webhook, ingestion, bộ nhớ
 ├── docs/                  Tài liệu kỹ thuật
-├── docker-compose.yml     PostgreSQL + pgvector và Redis
+├── docker-compose.yml     API, PostgreSQL + pgvector và Redis
 ├── .env.example           Mẫu biến môi trường
 └── requirements.txt       Phụ thuộc Python
 ```
 
 ---
 
-## Cài đặt và chạy
+## Chạy bằng Docker Compose
+
+Các lệnh dưới đây dành cho Windows PowerShell. Tạo `.env` từ `.env.example`, rồi điền `GEMINI_API_KEY` và `POSTGRES_PASSWORD`.
+
+```powershell
+Copy-Item .env.example .env
+docker compose up -d --build
+docker compose ps
+Invoke-RestMethod http://localhost:8000/health
+```
+
+Đặt các PDF cần nạp vào `data/raw_pdfs/`, rồi chạy ingestion bên trong container:
+
+```powershell
+docker compose exec app python scripts/ingest_pdfs.py
+```
+
+Sau khi ingestion hoàn tất, gọi API chat:
+
+```powershell
+Invoke-RestMethod -Method Post `
+  -Uri http://localhost:8000/api/v1/chat `
+  -ContentType "application/json" `
+  -Body '{"user_id":"user-001","message":"Triệu chứng sốt xuất huyết cần theo dõi những gì?","category":"tu_van_nha_thuoc"}'
+```
+
+PostgreSQL và Redis chỉ được publish trên loopback (`127.0.0.1`). Dừng dịch vụ bằng `docker compose down`; thêm `-v` nếu muốn xóa cả dữ liệu database và Redis.
+
+### Chạy API trực tiếp trên máy (phát triển)
 
 Các lệnh dưới đây dành cho Windows PowerShell. Với macOS hoặc Linux, thay `.\.venv\Scripts\Activate.ps1` bằng `source .venv/bin/activate`.
 
-**1. Khởi động PostgreSQL và Redis**
-
 ```powershell
-docker-compose up -d
-```
-
-**2. Tạo môi trường ảo và cài phụ thuộc**
-
-```powershell
+docker compose up -d db redis
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
-```
-
-**3. Tạo file `.env`** bằng cách sao chép `.env.example`, rồi điền các biến ở mục [Biến môi trường](#biến-môi-trường).
-
-**4. Nạp tài liệu vào pgvector**
-
-Đặt file PDF vào `data/raw_pdfs/`, sau đó chạy:
-
-```powershell
+Copy-Item .env.example .env
 python scripts/ingest_pdfs.py
-```
-
-Script tự tạo extension `vector`, bảng `medical_documents` và chỉ mục HNSW. Nên hoàn tất bước này trước khi gọi `/api/v1/chat`, vì ứng dụng không tự nạp dữ liệu.
-
-**5. Chạy API**
-
-```powershell
 uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 ```
 
-Sau khi chạy:
+Script tự tạo extension `vector`, bảng `medical_documents` và chỉ mục HNSW. Nên hoàn tất ingestion trước khi gọi `/api/v1/chat`, vì ứng dụng không tự nạp dữ liệu. Mở `http://localhost:8000/docs` để dùng Swagger UI.
 
-- `GET http://localhost:8000/health` kiểm tra trạng thái server.
-- `http://localhost:8000/docs` mở Swagger UI.
-
-**6. Chạy test**
+Chạy test:
 
 ```powershell
 pytest
@@ -278,11 +281,9 @@ Tại lần chạy gần nhất đã xác minh, `pytest` có 2 test đang lỗi,
 
 - Endpoint `/api/v1/chat` chưa có xác thực. `user_id` do client tự khai báo và chưa được xác minh.
 - Prompt hệ thống, từ khóa cấp cứu và câu cảnh báo y tế hiện được viết cứng trong `rag_engine.py`. Muốn dùng cho miền khác cần sửa các phần này, chưa có cấu hình tách riêng.
-- Trường `sources` do LLM sinh ra, chưa được đối chiếu với metadata của chunk đã truy xuất.
 - Guardrail cấp cứu dựa trên khớp từ khóa, chưa chuẩn hóa tiếng Việt không dấu hoặc viết tắt.
 - Chưa có migration schema. Thay đổi bảng hoặc số chiều vector phải xử lý thủ công.
 - Nạp tài liệu chỉ qua script CLI, không có endpoint quản trị.
-- Chưa đóng gói ứng dụng bằng Docker. `Dockerfile` hiện trống, Docker Compose chỉ chạy PostgreSQL và Redis.
 
 ---
 
@@ -290,5 +291,3 @@ Tại lần chạy gần nhất đã xác minh, `pytest` có 2 test đang lỗi,
 
 - Tách prompt, từ khóa guardrail và disclaimer thành cấu hình theo miền dữ liệu.
 - Thêm xác thực cho API và liên kết `user_id` với danh tính đã xác minh.
-- Đối chiếu `sources` với metadata chunk để tránh nguồn do LLM tự tạo.
-- Hoàn thiện `Dockerfile` để chạy toàn bộ hệ thống bằng một lệnh.
