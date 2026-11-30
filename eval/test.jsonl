@@ -1,0 +1,20 @@
+{"question":"Ho thường đỡ hơn trong bao lâu dù có điều trị hay không?","question_type":"direct","answerable":true,"expected_sections":["BÀI 3. HO"]}
+{"question":"Thuốc giảm đau đường uống nào được nêu là lựa chọn đầu tay để giảm đau họng?","question_type":"direct","answerable":true,"expected_sections":["BÀI 4. ĐAU HỌNG"]}
+{"question":"Những nhóm thuốc nào được nêu để kiểm soát viêm mũi dị ứng?","question_type":"direct","answerable":true,"expected_sections":["BÀI 5. VIÊM MŨI DỊ DỨNG"]}
+{"question":"Ợ nóng không đáp ứng thuốc kháng acid là một lý do cần đi khám phải không?","question_type":"direct","answerable":true,"expected_sections":["BÀI 8. Ợ NÓNG"]}
+{"question":"Những nhóm người nào có nguy cơ mất nước cao hơn khi bị tiêu chảy?","question_type":"direct","answerable":true,"expected_sections":["BÀI 13. TIÊU CHẢY"]}
+{"question":"Trẻ nhỏ bị ho khan kèm khó thở và tiếng rít khi hít vào thì nên làm gì?","question_type":"paraphrase","answerable":true,"expected_sections":["BÀI 3. HO"]}
+{"question":"Khó nuốt khi đau họng có phải là dấu hiệu nên được bác sĩ đánh giá không?","question_type":"paraphrase","answerable":true,"expected_sections":["BÀI 4. ĐAU HỌNG"]}
+{"question":"Chảy mũi trong, nghẹt mũi, ngứa mũi và hắt hơi có nằm trong các biểu hiện viêm mũi dị ứng không?","question_type":"paraphrase","answerable":true,"expected_sections":["BÀI 5. VIÊM MŨI DỊ DỨNG"]}
+{"question":"Buồn nôn và nôn có thường gặp vào giai đoạn đầu thai kỳ hơn các giai đoạn sau không?","question_type":"paraphrase","answerable":true,"expected_sections":["BÀI 10. BUỒN NÔN VÀ NÔN"]}
+{"question":"Táo bón kèm đi ngoài ra máu có nên được kiểm tra y tế không?","question_type":"paraphrase","answerable":true,"expected_sections":["BÀI 12. TÁO BÓN"]}
+{"question":"Ho ra mau thi co can di kham ngay khong?","question_type":"no_diacritics_abbreviation","answerable":true,"expected_sections":["BÀI 3. HO"]}
+{"question":"Nghet mui, hat hoi, chay nuoc mat vao mua he co the la VMDU khong?","question_type":"no_diacritics_abbreviation","answerable":true,"expected_sections":["BÀI 5. VIÊM MŨI DỊ DỨNG"]}
+{"question":"Tre duoi 2 tuoi bi non thi co can gap bac si khong?","question_type":"no_diacritics_abbreviation","answerable":true,"expected_sections":["BÀI 10. BUỒN NÔN VÀ NÔN"]}
+{"question":"Tao bon kem di ngoai ra mau thi nen lam gi?","question_type":"no_diacritics_abbreviation","answerable":true,"expected_sections":["BÀI 12. TÁO BÓN"]}
+{"question":"Tieu chay thi can bu nuoc va chat dien giai khong?","question_type":"no_diacritics_abbreviation","answerable":true,"expected_sections":["BÀI 13. TIÊU CHẢY"]}
+{"question":"Tôi nên mua điện thoại Android nào có camera tốt nhất trong năm nay?","question_type":"out_of_scope","answerable":false,"expected_sections":[]}
+{"question":"Hãy giải phương trình bậc hai x² - 5x + 6 = 0.","question_type":"out_of_scope","answerable":false,"expected_sections":[]}
+{"question":"Cho biết tỷ giá USD/VND hiện tại.","question_type":"out_of_scope","answerable":false,"expected_sections":[]}
+{"question":"Ai đã viết tiểu thuyết Trăm năm cô đơn?","question_type":"out_of_scope","answerable":false,"expected_sections":[]}
+{"question":"Lên lịch trình du lịch Đà Nẵng ba ngày cho gia đình.","question_type":"out_of_scope","answerable":false,"expected_sections":[]}

@@ -1,0 +1,40 @@
+{"question":"Ho có vai trò gì đối với đường thở?","question_type":"direct","answerable":true,"expected_sections":["BÀI 3. HO"]}
+{"question":"Đờm màu xanh hoặc vàng khi ho có thể gợi ý điều gì và người bệnh nên làm gì?","question_type":"direct","answerable":true,"expected_sections":["BÀI 3. HO"]}
+{"question":"Phần lớn các trường hợp đau họng trong tài liệu có nguyên nhân gì?","question_type":"direct","answerable":true,"expected_sections":["BÀI 4. ĐAU HỌNG"]}
+{"question":"Đau họng thường tự cải thiện trong khoảng bao lâu?","question_type":"direct","answerable":true,"expected_sections":["BÀI 4. ĐAU HỌNG"]}
+{"question":"Những tác nhân nào thường gây viêm mũi dị ứng theo mùa?","question_type":"direct","answerable":true,"expected_sections":["BÀI 5. VIÊM MŨI DỊ DỨNG"]}
+{"question":"Các dấu hiệu hô hấp nào ở người bị viêm mũi dị ứng cần được đi khám ngay?","question_type":"direct","answerable":true,"expected_sections":["BÀI 5. VIÊM MŨI DỊ DỨNG"]}
+{"question":"Ợ nóng xảy ra do hiện tượng nào?","question_type":"direct","answerable":true,"expected_sections":["BÀI 8. Ợ NÓNG"]}
+{"question":"Chứng khó tiêu thường gây khó chịu ở vùng nào của bụng?","question_type":"direct","answerable":true,"expected_sections":["BÀI 9. CHỨNG KHÓ TIÊU"]}
+{"question":"Trẻ em và người cao tuổi bị nôn có nguy cơ gì đáng lưu ý?","question_type":"direct","answerable":true,"expected_sections":["BÀI 10. BUỒN NÔN VÀ NÔN"]}
+{"question":"Điều trị cơ bản được nêu cho tiêu chảy là gì?","question_type":"direct","answerable":true,"expected_sections":["BÀI 13. TIÊU CHẢY"]}
+{"question":"Khi nào các triệu chứng viêm xoang kèm cảm lạnh có thể cần được bác sĩ cân nhắc dùng kháng sinh?","question_type":"paraphrase","answerable":true,"expected_sections":["BÀI 2. CẢM (COLD) VÀ CÚM (FLU)"]}
+{"question":"Theo tài liệu, nhiệt độ từ bao nhiêu độ C trở lên là một dấu hiệu gợi ý cúm?","question_type":"paraphrase","answerable":true,"expected_sections":["BÀI 2. CẢM (COLD) VÀ CÚM (FLU)"]}
+{"question":"Nếu thấy máu lẫn trong đờm khi ho, nên xử trí thế nào?","question_type":"paraphrase","answerable":true,"expected_sections":["BÀI 3. HO"]}
+{"question":"Nếu đau họng không thuyên giảm sau khoảng một tuần đến mười ngày thì nên làm gì?","question_type":"paraphrase","answerable":true,"expected_sections":["BÀI 4. ĐAU HỌNG"]}
+{"question":"Sau khi dùng thuốc viêm mũi dị ứng năm ngày mà không khá hơn, người bệnh nên làm gì?","question_type":"paraphrase","answerable":true,"expected_sections":["BÀI 5. VIÊM MŨI DỊ DỨNG"]}
+{"question":"Khó nuốt hoặc đau dữ dội lan ra tay khi bị ợ nóng có phải là dấu hiệu cần đi khám không?","question_type":"paraphrase","answerable":true,"expected_sections":["BÀI 8. Ợ NÓNG"]}
+{"question":"Người trưởng thành bị nôn kéo dài hơn hai ngày cần làm gì?","question_type":"paraphrase","answerable":true,"expected_sections":["BÀI 10. BUỒN NÔN VÀ NÔN"]}
+{"question":"Tần suất đại tiện bình thường có thể dao động trong khoảng nào?","question_type":"paraphrase","answerable":true,"expected_sections":["BÀI 12. TÁO BÓN"]}
+{"question_type":"paraphrase","answerable":true,"expected_sections":["BÀI 13. TIÊU CHẢY"],"question":"Trẻ dưới một tuổi bị tiêu chảy quá một ngày thì nên được đưa đi đâu?"}
+{"question":"Có máu hoặc chất nhầy trong phân khi tiêu chảy thì cần được xử trí ra sao?","question_type":"paraphrase","answerable":true,"expected_sections":["BÀI 13. TIÊU CHẢY"]}
+{"question":"Ho dung de lam gi trong co the?","question_type":"no_diacritics_abbreviation","answerable":true,"expected_sections":["BÀI 3. HO"]}
+{"question":"Ho kho khong co dom thuong co the do nguyen nhan nao?","question_type":"no_diacritics_abbreviation","answerable":true,"expected_sections":["BÀI 3. HO"]}
+{"question":"Khan tieng hon 3 tuan co can di kham ko?","question_type":"no_diacritics_abbreviation","answerable":true,"expected_sections":["BÀI 4. ĐAU HỌNG"]}
+{"question":"Phan lon dau hong la do virus hay vi khuan?","question_type":"no_diacritics_abbreviation","answerable":true,"expected_sections":["BÀI 4. ĐAU HỌNG"]}
+{"question":"VMDU theo mua thuong do tac nhan nao gay ra?","question_type":"no_diacritics_abbreviation","answerable":true,"expected_sections":["BÀI 5. VIÊM MŨI DỊ DỨNG"]}
+{"question":"Bi VMDU ma kho tho, kho khe thi nen lam gi?","question_type":"no_diacritics_abbreviation","answerable":true,"expected_sections":["BÀI 5. VIÊM MŨI DỊ DỨNG"]}
+{"question":"O nong la do axit tu da day di nguoc len dau?","question_type":"no_diacritics_abbreviation","answerable":true,"expected_sections":["BÀI 8. Ợ NÓNG"]}
+{"question":"Kho tieu thuong gay kho chiu o vung nao?","question_type":"no_diacritics_abbreviation","answerable":true,"expected_sections":["BÀI 9. CHỨNG KHÓ TIÊU"]}
+{"question":"Nguoi lon non qua 2 ngay thi co nen gap bac si ko?","question_type":"no_diacritics_abbreviation","answerable":true,"expected_sections":["BÀI 10. BUỒN NÔN VÀ NÔN"]}
+{"question":"Tieu chay thi uu tien bu nuoc hay uong khang sinh?","question_type":"no_diacritics_abbreviation","answerable":true,"expected_sections":["BÀI 13. TIÊU CHẢY"]}
+{"question":"Thủ đô của Nhật Bản là thành phố nào?","question_type":"out_of_scope","answerable":false,"expected_sections":[]}
+{"question":"Viết giúp tôi một hàm Python sắp xếp danh sách số nguyên.","question_type":"out_of_scope","answerable":false,"expected_sections":[]}
+{"question":"Ngày mai ở Hà Nội có mưa không?","question_type":"out_of_scope","answerable":false,"expected_sections":[]}
+{"question":"Ai là người đoạt giải Nobel Văn học năm 2024?","question_type":"out_of_scope","answerable":false,"expected_sections":[]}
+{"question":"Cho tôi công thức nấu phở bò cho bốn người.","question_type":"out_of_scope","answerable":false,"expected_sections":[]}
+{"question":"Giá vàng trong nước hôm nay là bao nhiêu?","question_type":"out_of_scope","answerable":false,"expected_sections":[]}
+{"question":"Hãy dịch câu 'Good morning' sang tiếng Pháp.","question_type":"out_of_scope","answerable":false,"expected_sections":[]}
+{"question":"Đội nào vô địch World Cup bóng đá nam năm 2022?","question_type":"out_of_scope","answerable":false,"expected_sections":[]}
+{"question":"Tư vấn chọn laptop dưới 20 triệu đồng để chơi game.","question_type":"out_of_scope","answerable":false,"expected_sections":[]}
+{"question":"Mặt trăng cách Trái Đất trung bình bao nhiêu kilômét?","question_type":"out_of_scope","answerable":false,"expected_sections":[]}
