@@ -6,7 +6,8 @@ from unittest.mock import AsyncMock
 import pytest
 
 from app.channels.base import InboundMessage
-from app.channels.messages import FALLBACK_TEXT, HINT_TEXT
+from app.channels.messages import HINT_TEXT
+from app.schemas.medical import MedicalResponseSchema
 from app.services import inbound_dispatcher
 
 
@@ -40,22 +41,23 @@ def _message(text: str, message_id: str = "message-1") -> InboundMessage:
 
 def _use_adapter(monkeypatch, adapter: MockAdapter) -> None:
     monkeypatch.setattr(inbound_dispatcher, "get_adapter", lambda _name: adapter)
-    monkeypatch.setattr(inbound_dispatcher, "claim_inbound", AsyncMock(return_value=True))
 
 
-def test_duplicate_message_is_ignored(monkeypatch):
+def test_handler_does_not_claim_message_again(monkeypatch):
     adapter = MockAdapter()
-    claim = AsyncMock(return_value=False)
-    answer = AsyncMock()
-    monkeypatch.setattr(inbound_dispatcher, "get_adapter", lambda _name: adapter)
+    claim = AsyncMock()
     monkeypatch.setattr(inbound_dispatcher, "claim_inbound", claim)
-    monkeypatch.setattr(inbound_dispatcher, "answer_with_memory", answer)
+    _use_adapter(monkeypatch, adapter)
+    monkeypatch.setattr(
+        inbound_dispatcher,
+        "answer_with_memory",
+        AsyncMock(side_effect=RuntimeError("LLM unavailable")),
+    )
 
-    asyncio.run(inbound_dispatcher.handle_inbound(_message("câu hỏi hợp lệ")))
+    with pytest.raises(RuntimeError, match="LLM unavailable"):
+        asyncio.run(inbound_dispatcher.handle_inbound(_message("câu hỏi hợp lệ")))
 
-    claim.assert_awaited_once()
-    answer.assert_not_awaited()
-    assert adapter.sent == []
+    claim.assert_not_awaited()
 
 
 @pytest.mark.parametrize("text", ["a", "x" * 1001])
@@ -71,7 +73,7 @@ def test_invalid_message_length_sends_hint(monkeypatch, text):
     assert adapter.sent == [("mock-user", HINT_TEXT)]
 
 
-def test_rag_failure_sends_fallback_text(monkeypatch):
+def test_rag_failure_propagates(monkeypatch):
     adapter = MockAdapter()
     _use_adapter(monkeypatch, adapter)
     monkeypatch.setattr(
@@ -80,6 +82,27 @@ def test_rag_failure_sends_fallback_text(monkeypatch):
         AsyncMock(side_effect=RuntimeError("RAG unavailable")),
     )
 
-    asyncio.run(inbound_dispatcher.handle_inbound(_message("câu hỏi hợp lệ")))
+    with pytest.raises(RuntimeError, match="RAG unavailable"):
+        asyncio.run(inbound_dispatcher.handle_inbound(_message("câu hỏi hợp lệ")))
 
-    assert adapter.sent == [("mock-user", FALLBACK_TEXT)]
+    assert adapter.sent == []
+
+
+def test_send_failure_propagates(monkeypatch):
+    adapter = MockAdapter()
+    _use_adapter(monkeypatch, adapter)
+    adapter.send_text = AsyncMock(side_effect=ConnectionError("channel unavailable"))
+    monkeypatch.setattr(
+        inbound_dispatcher,
+        "answer_with_memory",
+        AsyncMock(
+            return_value=MedicalResponseSchema(
+                answer="valid answer",
+                sources=[],
+                disclaimer="",
+            )
+        ),
+    )
+
+    with pytest.raises(ConnectionError, match="channel unavailable"):
+        asyncio.run(inbound_dispatcher.handle_inbound(_message("câu hỏi hợp lệ")))
