@@ -38,8 +38,9 @@ async def answer_with_memory(
     category: str | None = None,
     top_k: int = 3,
     similarity_threshold: float = 0.5,
+    persist_history: bool = True,
 ) -> MedicalResponseSchema:
-    """Điều phối: guardrail -> memory -> cache -> RAG -> ghi cache -> ghi memory."""
+    """Điều phối guardrail, memory, cache và RAG; callers may defer history persistence."""
     emergency = check_input_guardrail(message)
     if emergency:
         return emergency
@@ -62,5 +63,6 @@ async def answer_with_memory(
 
     if not history and not result.urgency_flag:
         await _set_cached(cache_key, result)
-    await append_turn(user_id, question=message, answer=result.answer)
+    if persist_history:
+        await append_turn(user_id, question=message, answer=result.answer)
     return result
