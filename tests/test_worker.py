@@ -9,6 +9,7 @@ import pytest
 
 from app.channels.base import InboundMessage
 from app.core.config import settings
+from app.core.exceptions import AppBaseException
 from app.db.chat_history_store import ChatHistoryPersistenceError
 from app.schemas.medical import MedicalResponseSchema
 from app.services import inbound_dispatcher
@@ -138,7 +139,9 @@ def test_worker_accepts_pending_entries_with_legacy_payload_field(monkeypatch):
     )
 
     assert processed is True
-    send.assert_awaited_once_with("123", "legacy reply")
+    send.assert_awaited_once()
+    assert send.await_args.args == ("123", "legacy reply")
+    assert send.await_args.kwargs["deadline"] is not None
     redis.xack.assert_awaited_once_with("test:stream", "test:workers", "1-0")
 
 
@@ -183,7 +186,7 @@ def test_retry_resumes_from_saved_chunk_without_regenerating_answer(monkeypatch)
     delivered_chunks = []
     fail_second_chunk_once = True
 
-    async def send_text(_recipient, text):
+    async def send_text(_recipient, text, *, deadline=None):
         nonlocal fail_second_chunk_once
         attempted_chunks.append(text)
         if text == "ABCDEFGHIJ" and fail_second_chunk_once:
@@ -211,6 +214,56 @@ def test_retry_resumes_from_saved_chunk_without_regenerating_answer(monkeypatch)
     append.assert_awaited_once()
     assert attempted_chunks == ["abcdefghij", "ABCDEFGHIJ", "ABCDEFGHIJ"]
     assert delivered_chunks == ["abcdefghij", "ABCDEFGHIJ"]
+    redis.xack.assert_awaited_once_with("test:stream", "test:workers", "1-0")
+
+
+def test_non_retryable_send_timeout_dead_letters_with_last_confirmed_checkpoint(
+    monkeypatch,
+):
+    redis = FakeRedis()
+    answer = AsyncMock(
+        return_value=MedicalResponseSchema(
+            answer="abcdefghijABCDEFGHIJ",
+            sources=[],
+            disclaimer="",
+        )
+    )
+    send = AsyncMock(
+        side_effect=[
+            None,
+            AppBaseException(
+                "send status unknown",
+                status_code=503,
+                retryable=False,
+            ),
+        ]
+    )
+    adapter = SimpleNamespace(max_message_chars=10, send_text=send)
+    monkeypatch.setattr(inbound_dispatcher, "answer_with_memory", answer)
+    monkeypatch.setattr(worker, "append_turn_once", AsyncMock())
+    monkeypatch.setattr(worker, "save_chat_turn", AsyncMock())
+    monkeypatch.setattr(worker, "_notify_dead_letter", AsyncMock())
+    _patch_adapter(monkeypatch, adapter)
+    _patch_stream_names(monkeypatch)
+
+    processed = asyncio.run(
+        process_message(
+            redis,
+            "1-0",
+            {"data": _stream_data(_message())},
+        )
+    )
+
+    assert processed is True
+    assert send.await_count == 2
+    saved_states = [
+        json.loads(value)
+        for key, value in redis.values.items()
+        if ":inbound:state:" in key
+    ]
+    assert saved_states[0]["sent_chunks"] == 1
+    assert len(redis.dead_letters) == 1
+    assert redis.dead_letters[0]["error_type"] == "AppBaseException"
     redis.xack.assert_awaited_once_with("test:stream", "test:workers", "1-0")
 
 

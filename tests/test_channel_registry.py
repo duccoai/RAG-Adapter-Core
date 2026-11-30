@@ -56,7 +56,13 @@ def test_get_adapter_returns_registered_adapter(monkeypatch):
         def parse_update(self, _raw_body: bytes) -> InboundMessage | None:
             return None
 
-        async def send_text(self, _recipient_id: str, _text: str) -> None:
+        async def send_text(
+            self,
+            _recipient_id: str,
+            _text: str,
+            *,
+            deadline: float | None = None,
+        ) -> None:
             return None
 
     adapter = FakeAdapter()

@@ -1,6 +1,7 @@
 import asyncio
 import json
 import logging
+import time
 from collections.abc import Mapping
 from hashlib import sha256
 from typing import TypedDict
@@ -127,8 +128,9 @@ async def process_message(
         return True
 
     try:
+        deadline = time.monotonic() + settings.INBOUND_MESSAGE_TIMEOUT_SECONDS
         await asyncio.wait_for(
-            _process_delivery(redis, fields),
+            _process_delivery(redis, fields, deadline=deadline),
             timeout=settings.INBOUND_MESSAGE_TIMEOUT_SECONDS,
         )
     except Exception as exc:
@@ -192,6 +194,8 @@ async def process_message(
 async def _process_delivery(
     redis: Redis,
     fields: Mapping[str, str],
+    *,
+    deadline: float | None = None,
 ) -> None:
     message = deserialize_inbound(_stream_data(fields))
     state_key = _job_state_key(message.channel, message.message_id)
@@ -219,6 +223,7 @@ async def _process_delivery(
         sent_chunks=state["sent_chunks"],
         persist_history=False,
         on_chunk_sent=record_sent_chunks,
+        deadline=deadline,
     )
 
     if result_json is not None:

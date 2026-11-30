@@ -55,11 +55,12 @@ async def _send_inbound_chunks(
     *,
     sent_chunks: int = 0,
     on_chunk_sent: Callable[[int], Awaitable[None]] | None = None,
+    deadline: float | None = None,
 ) -> None:
     adapter = get_adapter(message.channel)
     for index in range(sent_chunks, len(chunks)):
         chunk = chunks[index]
-        await _safe_send(adapter, message.sender_id, chunk)
+        await _safe_send(adapter, message.sender_id, chunk, deadline=deadline)
         if on_chunk_sent is not None:
             await on_chunk_sent(index + 1)
 
@@ -71,6 +72,7 @@ async def handle_inbound(
     sent_chunks: int = 0,
     persist_history: bool = True,
     on_chunk_sent: Callable[[int], Awaitable[None]] | None = None,
+    deadline: float | None = None,
 ) -> None:
     if chunks is None:
         _, chunks = await prepare_inbound(message, persist_history=persist_history)
@@ -79,8 +81,18 @@ async def handle_inbound(
         chunks,
         sent_chunks=sent_chunks,
         on_chunk_sent=on_chunk_sent,
+        deadline=deadline,
     )
 
 
-async def _safe_send(adapter: ChannelAdapter, recipient_id: str, text: str) -> None:
-    await adapter.send_text(recipient_id, text)
+async def _safe_send(
+    adapter: ChannelAdapter,
+    recipient_id: str,
+    text: str,
+    *,
+    deadline: float | None = None,
+) -> None:
+    if deadline is None:
+        await adapter.send_text(recipient_id, text)
+    else:
+        await adapter.send_text(recipient_id, text, deadline=deadline)
