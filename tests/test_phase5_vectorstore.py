@@ -56,6 +56,7 @@ async def test_embedding_batching_and_retry_unit(monkeypatch):
 
 
 @pytest.mark.asyncio
+@pytest.mark.integration
 async def test_rag_ingest_and_retrieve_integration():
     """Integration Test: Kiểm tra luồng điều phối rag_engine -> embedding -> pgvector"""
     set_genai_client(None)  # Đảm bảo dùng Gemini Client thật
