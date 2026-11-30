@@ -16,6 +16,7 @@ from app.channels.telegram.client import close_telegram_client
 from app.channels.zalo.client import close_zalo_client
 from app.core.config import settings
 from app.core.exceptions import AppBaseException
+from app.db.chat_history_store import save_chat_turn
 from app.db.pgvector_store import close_db_pool, init_vector_db
 from app.db.redis_cache import close_redis, get_redis
 from app.schemas.medical import MedicalResponseSchema
@@ -191,6 +192,15 @@ async def _process_delivery(
         persist_history=False,
         on_chunk_sent=record_sent_chunks,
     )
+
+    if result_json is not None:
+        result = MedicalResponseSchema.model_validate_json(result_json)
+        await save_chat_turn(
+            user_key=memory_user_id(message),
+            request_id=message.message_id,
+            question=(message.text or "").strip(),
+            answer=result.answer,
+        )
 
 
 async def _load_or_prepare(

@@ -1,5 +1,6 @@
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
+from uuid import UUID
 
 import pytest
 from fastapi import FastAPI
@@ -77,6 +78,7 @@ def test_chat_uses_http_namespaced_memory_key(client, monkeypatch):
         )
     )
     monkeypatch.setattr(chat_api, "answer_with_memory", answer)
+    monkeypatch.setattr(chat_api, "save_chat_turn", AsyncMock())
 
     response = client.post(
         CHAT_URL,
@@ -86,6 +88,38 @@ def test_chat_uses_http_namespaced_memory_key(client, monkeypatch):
 
     assert response.status_code == 200
     assert answer.await_args.kwargs["user_id"] == "http:telegram:1"
+
+
+def test_chat_persists_turn_with_generated_request_id(client, monkeypatch):
+    monkeypatch.setattr(settings, "CHAT_API_KEY", SecretStr(API_KEY))
+    answer = AsyncMock(
+        return_value=SimpleNamespace(
+            answer="answer",
+            recommended_dosage=None,
+            sources=[],
+            disclaimer="",
+            urgency_flag=False,
+        )
+    )
+    save_turn = AsyncMock()
+    request_id = UUID("a1b2c3d4-e5f6-4789-8abc-def012345678")
+    monkeypatch.setattr(chat_api, "answer_with_memory", answer)
+    monkeypatch.setattr(chat_api, "save_chat_turn", save_turn)
+    monkeypatch.setattr(chat_api, "uuid4", lambda: request_id)
+
+    response = client.post(
+        CHAT_URL,
+        headers={"X-API-Key": API_KEY},
+        json={"user_id": "telegram:1", "message": "question"},
+    )
+
+    assert response.status_code == 200
+    save_turn.assert_awaited_once_with(
+        user_key="http:telegram:1",
+        request_id=str(request_id),
+        question="question",
+        answer="answer",
+    )
 
 
 def test_reset_only_clears_http_namespaced_memory_key(client, monkeypatch):

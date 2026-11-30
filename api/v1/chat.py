@@ -1,11 +1,14 @@
-from app.core.exceptions import AppBaseException
-from app.schemas.chat_schema import ChatRequest, ChatResponse
-from fastapi import APIRouter, Depends
-from app.services.chat_memory_service import answer_with_memory
+from uuid import uuid4
 
+from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
-from app.services.chat_memory import clear_history
+
+from app.core.exceptions import AppBaseException
 from app.core.security import require_api_key
+from app.db.chat_history_store import save_chat_turn
+from app.schemas.chat_schema import ChatRequest, ChatResponse
+from app.services.chat_memory import clear_history
+from app.services.chat_memory_service import answer_with_memory
 
 router = APIRouter(
     prefix="/chat",
@@ -15,10 +18,17 @@ router = APIRouter(
 
 @router.post("", response_model=ChatResponse, summary="Tư vấn y tế qua RAG & LLM Guardrail")
 async def chat_with_bot(payload: ChatRequest):
+    user_key = f"http:{payload.user_id}"
     ai_result = await answer_with_memory(
-        user_id=f"http:{payload.user_id}",
+        user_id=user_key,
         message=payload.message,
         category=payload.category,
+    )
+    await save_chat_turn(
+        user_key=user_key,
+        request_id=str(uuid4()),
+        question=payload.message,
+        answer=ai_result.answer,
     )
     return ChatResponse(
         reply=ai_result.answer,

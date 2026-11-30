@@ -96,10 +96,12 @@ def test_temporary_failure_stays_pending_then_retries_successfully(monkeypatch):
     )
     answer = AsyncMock(side_effect=[RuntimeError("temporary RAG failure"), answer_result])
     append = AsyncMock()
+    save_turn = AsyncMock()
     send = AsyncMock()
     adapter = SimpleNamespace(max_message_chars=4000, send_text=send)
     monkeypatch.setattr(inbound_dispatcher, "answer_with_memory", answer)
     monkeypatch.setattr(worker, "append_turn_once", append)
+    monkeypatch.setattr(worker, "save_chat_turn", save_turn)
     _patch_adapter(monkeypatch, adapter)
     _patch_stream_names(monkeypatch)
     fields = {"data": _stream_data(_message())}
@@ -190,6 +192,7 @@ def test_retry_resumes_from_saved_chunk_without_regenerating_answer(monkeypatch)
     adapter = SimpleNamespace(max_message_chars=10, send_text=send_text)
     monkeypatch.setattr(inbound_dispatcher, "answer_with_memory", answer)
     monkeypatch.setattr(worker, "append_turn_once", append)
+    monkeypatch.setattr(worker, "save_chat_turn", AsyncMock())
     _patch_adapter(monkeypatch, adapter)
     _patch_stream_names(monkeypatch)
     fields = {"data": _stream_data(_message())}
@@ -207,6 +210,51 @@ def test_retry_resumes_from_saved_chunk_without_regenerating_answer(monkeypatch)
     assert attempted_chunks == ["abcdefghij", "ABCDEFGHIJ", "ABCDEFGHIJ"]
     assert delivered_chunks == ["abcdefghij", "ABCDEFGHIJ"]
     redis.xack.assert_awaited_once_with("test:stream", "test:workers", "1-0")
+
+
+def test_database_retry_does_not_resend_answer_to_user(monkeypatch):
+    redis = FakeRedis()
+    answer = AsyncMock(
+        return_value=MedicalResponseSchema(
+            answer="A sufficiently long answer.",
+            sources=[],
+            disclaimer="",
+        )
+    )
+    save_turn = AsyncMock(
+        side_effect=[
+            RuntimeError("chat history persistence failed"),
+            None,
+        ]
+    )
+    append = AsyncMock()
+    send = AsyncMock()
+    adapter = SimpleNamespace(max_message_chars=4000, send_text=send)
+    monkeypatch.setattr(inbound_dispatcher, "answer_with_memory", answer)
+    monkeypatch.setattr(worker, "append_turn_once", append)
+    monkeypatch.setattr(worker, "save_chat_turn", save_turn)
+    _patch_adapter(monkeypatch, adapter)
+    _patch_stream_names(monkeypatch)
+    message = _message()
+    fields = {"data": _stream_data(message)}
+
+    async def scenario():
+        first = await process_message(redis, "1-0", fields)
+        second = await process_message(redis, "1-0", fields)
+        return first, second
+
+    first, second = asyncio.run(scenario())
+
+    assert (first, second) == (False, True)
+    answer.assert_awaited_once()
+    send.assert_awaited_once()
+    assert save_turn.await_count == 2
+    save_turn.assert_awaited_with(
+        user_key="telegram:123",
+        request_id=message.message_id,
+        question="A valid health question",
+        answer="A sufficiently long answer.",
+    )
 
 
 def test_worker_reclaims_pending_message_with_xautoclaim(monkeypatch):
