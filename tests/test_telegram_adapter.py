@@ -129,6 +129,7 @@ def test_inbound_dedup_uses_telegram_update_id(adapter, monkeypatch):
 
     redis = SimpleNamespace(eval=AsyncMock(side_effect=["8765-0", None]))
     monkeypatch.setattr(settings, "REDIS_KEY_PREFIX", "test-prefix")
+    monkeypatch.setattr(settings, "INBOUND_STREAM_MAXLEN", 250)
     monkeypatch.setattr(inbound_queue, "get_redis", lambda: redis)
 
     first_claim = asyncio.run(inbound_dispatcher.claim_inbound(message, adapter))
@@ -137,13 +138,17 @@ def test_inbound_dedup_uses_telegram_update_id(adapter, monkeypatch):
     assert first_claim is True
     assert duplicate_claim is False
     assert redis.eval.await_count == 2
-    script, key_count, dedup_key, stream_key, ttl, payload = redis.eval.await_args_list[0].args
+    script, key_count, dedup_key, stream_key, ttl, payload, max_len = (
+        redis.eval.await_args_list[0].args
+    )
     assert "XADD" in script
+    assert '"MAXLEN", "~", ARGV[3], "*", "data", ARGV[2]' in script
     assert key_count == 2
     assert dedup_key == "test-prefix:channel:telegram:event:8765"
     assert stream_key == "test-prefix:inbound:stream"
     assert ttl == 3600
     assert '"message_id": "8765"' in payload
+    assert max_len == 250
 
 
 def test_dispatcher_uses_telegram_memory_namespace(adapter, monkeypatch):
