@@ -38,7 +38,10 @@ class Settings(BaseSettings):
     REDIS_MEMORY_MAX_CHARS: int = 500          # Cắt mỗi nội dung lịch sử để không phình prompt
     REDIS_MEMORY_TTL_SECONDS: int = 86400      # Hội thoại hết hạn sau 24 giờ không hoạt động
     REDIS_CACHE_TTL_SECONDS: int = 3600        # Cache câu trả lời sống 1 giờ
-    INBOUND_QUEUE_RETRY_DELAY_SECONDS: float = 180.0
+    INBOUND_QUEUE_RETRY_DELAY_SECONDS: float = 180.0  # PEL idle trước khi worker khác reclaim
+    INBOUND_MESSAGE_TIMEOUT_SECONDS: float = 120.0
+    INBOUND_QUEUE_MAX_ATTEMPTS: int = 3
+    INBOUND_JOB_STATE_TTL_SECONDS: int = 604800  # Giữ trạng thái inbound trong 7 ngày
 
     # Zalo OA
     ZALO_APP_ID: str | None = Field(default=None, description="App ID trên Zalo for Developers")

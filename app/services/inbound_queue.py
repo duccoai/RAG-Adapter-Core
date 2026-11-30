@@ -1,17 +1,24 @@
 import json
+import logging
 from datetime import datetime
 
 from app.channels.base import ChannelAdapter, InboundMessage
 from app.core.config import settings
 from app.db.redis_cache import get_redis
+from app.core.exceptions import AppBaseException
+
+logger = logging.getLogger(__name__)
 
 _ENQUEUE_IF_NEW_SCRIPT = """
-if redis.call("EXISTS", KEYS[1]) == 1 then
-    return false
+if redis.call("SET", KEYS[1], "1", "NX", "EX", ARGV[1]) then
+    local entry_id = redis.pcall("XADD", KEYS[2], "*", "payload", ARGV[2])
+    if type(entry_id) == "table" and entry_id.err then
+        redis.call("DEL", KEYS[1])
+        return entry_id
+    end
+    return entry_id
 end
-local entry_id = redis.call("XADD", KEYS[2], "*", "payload", ARGV[2])
-redis.call("SET", KEYS[1], "1", "EX", ARGV[1])
-return entry_id
+return 0
 """
 
 
@@ -41,14 +48,22 @@ async def enqueue_if_new(
         },
         ensure_ascii=False,
     )
-    entry_id = await get_redis().eval(
-        _ENQUEUE_IF_NEW_SCRIPT,
-        2,
-        dedup_key,
-        inbound_stream_key(),
-        adapter.dedup_ttl_seconds,
-        payload,
-    )
+    try:
+        entry_id = await get_redis().eval(
+            _ENQUEUE_IF_NEW_SCRIPT,
+            2,
+            dedup_key,
+            inbound_stream_key(),
+            adapter.dedup_ttl_seconds,
+            payload,
+        )
+    except Exception as exc:
+        logger.error("Không thể ghi inbound vào Redis Stream: %s", type(exc).__name__)
+        raise AppBaseException(
+            "Hàng đợi hiện không khả dụng, vui lòng gửi lại sau.",
+            status_code=503,
+            retryable=True,
+        ) from exc
     return bool(entry_id)
 
 
