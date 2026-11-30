@@ -14,7 +14,7 @@ from app.channels.telegram.security import TELEGRAM_SECRET_HEADER
 from app.core.config import settings
 from app.core.exceptions import AppBaseException, TransientServiceException
 from app.schemas.medical import MedicalResponseSchema
-from app.services import inbound_dispatcher
+from app.services import inbound_dispatcher, inbound_queue
 
 WEBHOOK_SECRET = "telegram-webhook-secret"
 BOT_TOKEN = "telegram-bot-token"
@@ -127,28 +127,34 @@ def test_inbound_dedup_uses_telegram_update_id(adapter, monkeypatch):
     message = adapter.parse_update(_raw(_update(update_id=8765)))
     assert message is not None
 
-    redis = SimpleNamespace(set=AsyncMock(side_effect=[True, False]))
+    redis = SimpleNamespace(eval=AsyncMock(side_effect=["8765-0", None]))
     monkeypatch.setattr(settings, "REDIS_KEY_PREFIX", "test-prefix")
-    monkeypatch.setattr(inbound_dispatcher, "get_redis", lambda: redis)
+    monkeypatch.setattr(settings, "INBOUND_STREAM_MAXLEN", 250)
+    monkeypatch.setattr(inbound_queue, "get_redis", lambda: redis)
 
     first_claim = asyncio.run(inbound_dispatcher.claim_inbound(message, adapter))
     duplicate_claim = asyncio.run(inbound_dispatcher.claim_inbound(message, adapter))
 
     assert first_claim is True
     assert duplicate_claim is False
-    assert redis.set.await_count == 2
-    assert redis.set.await_args_list[0].args == (
-        "test-prefix:channel:telegram:event:8765",
-        "1",
+    assert redis.eval.await_count == 2
+    script, key_count, dedup_key, stream_key, ttl, payload, max_len = (
+        redis.eval.await_args_list[0].args
     )
-    assert redis.set.await_args_list[0].kwargs == {"nx": True, "ex": 3600}
+    assert "XADD" in script
+    assert '"MAXLEN", "~", ARGV[3], "*", "data", ARGV[2]' in script
+    assert key_count == 2
+    assert dedup_key == "test-prefix:channel:telegram:event:8765"
+    assert stream_key == "test-prefix:inbound:stream"
+    assert ttl == 3600
+    assert '"message_id": "8765"' in payload
+    assert max_len == 250
 
 
 def test_dispatcher_uses_telegram_memory_namespace(adapter, monkeypatch):
     message = adapter.parse_update(_raw(_update(text="How can I sleep?")))
     assert message is not None
 
-    redis = SimpleNamespace(set=AsyncMock(return_value=True))
     answer = AsyncMock(
         return_value=MedicalResponseSchema(
             answer="Keep a consistent bedtime and wake time.",
@@ -157,7 +163,6 @@ def test_dispatcher_uses_telegram_memory_namespace(adapter, monkeypatch):
     )
     send_text = AsyncMock()
     monkeypatch.setattr(inbound_dispatcher, "get_adapter", lambda _name: adapter)
-    monkeypatch.setattr(inbound_dispatcher, "get_redis", lambda: redis)
     monkeypatch.setattr(inbound_dispatcher, "answer_with_memory", answer)
     monkeypatch.setattr(adapter, "send_text", send_text)
 
@@ -166,6 +171,7 @@ def test_dispatcher_uses_telegram_memory_namespace(adapter, monkeypatch):
     answer.assert_awaited_once_with(
         user_id="telegram:5678",
         message="How can I sleep?",
+        persist_history=True,
     )
     send_text.assert_awaited_once()
 
@@ -175,13 +181,11 @@ def test_dispatcher_splits_replies_at_telegram_limit(adapter, monkeypatch):
     assert message is not None
 
     expected_answer = "A" * 4101
-    redis = SimpleNamespace(set=AsyncMock(return_value=True))
     answer = AsyncMock(
         return_value=MedicalResponseSchema(answer=expected_answer, disclaimer="")
     )
     send_text = AsyncMock()
     monkeypatch.setattr(inbound_dispatcher, "get_adapter", lambda _name: adapter)
-    monkeypatch.setattr(inbound_dispatcher, "get_redis", lambda: redis)
     monkeypatch.setattr(inbound_dispatcher, "answer_with_memory", answer)
     monkeypatch.setattr(adapter, "send_text", send_text)
 

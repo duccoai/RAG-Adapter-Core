@@ -1,84 +1,86 @@
-import logging
+from collections.abc import Awaitable, Callable
 
 from app.channels.base import ChannelAdapter, InboundMessage
 from app.channels.formatting import result_to_text, split_text
-from app.channels.messages import FALLBACK_TEXT, HINT_TEXT
+from app.channels.messages import HINT_TEXT
 from app.channels.registry import get_adapter
-from app.core.config import settings
-from app.db.redis_cache import get_redis
+from app.schemas.medical import MedicalResponseSchema
 from app.services.chat_memory_service import answer_with_memory
-
-logger = logging.getLogger(__name__)
+from app.services.inbound_queue import enqueue_if_new
+from app.services.rag_engine import check_input_guardrail
 
 TEXT_MIN_CHARS = 2
 TEXT_MAX_CHARS = 1000
 
 
 async def claim_inbound(message: InboundMessage, adapter: ChannelAdapter) -> bool:
-    """Claim message_id for this channel; Redis failures are fail-open."""
-    key = f"{settings.REDIS_KEY_PREFIX}:channel:{adapter.name}:event:{message.message_id}"
-    try:
-        claimed = await get_redis().set(
-            key,
-            "1",
-            nx=True,
-            ex=adapter.dedup_ttl_seconds,
-        )
-    except Exception as exc:  # noqa: BLE001 - handle the message if Redis is unavailable
-        logger.warning(
-            "Không kiểm tra được message_id=%s trên channel=%s, xử lý như tin mới: %s",
-            message.message_id,
-            adapter.name,
-            exc,
-        )
-        return True
-    return bool(claimed)
+    """Atomically deduplicate and enqueue a new inbound message."""
+    return await enqueue_if_new(message, adapter)
 
 
-def _memory_user_id(message: InboundMessage) -> str:
+def memory_user_id(message: InboundMessage) -> str:
     """Keep Zalo's historical user_id; namespace other channels to avoid collisions."""
     if message.channel == "zalo":
         return message.sender_id
     return f"{message.channel}:{message.sender_id}"
 
 
-async def handle_inbound(message: InboundMessage) -> None:
+async def prepare_inbound(
+    message: InboundMessage,
+    *,
+    persist_history: bool = True,
+) -> tuple[MedicalResponseSchema | None, list[str]]:
     adapter = get_adapter(message.channel)
-    if not await claim_inbound(message, adapter):
-        logger.info(
-            "Bỏ qua tin nhắn trùng message_id=%s trên channel=%s",
-            message.message_id,
-            message.channel,
-        )
-        return
-
     text = (message.text or "").strip()
     if not (TEXT_MIN_CHARS <= len(text) <= TEXT_MAX_CHARS):
-        await _safe_send(adapter, message.sender_id, HINT_TEXT)
-        return
+        return None, [HINT_TEXT]
 
-    memory_user_id = _memory_user_id(message)
-    try:
-        result = await answer_with_memory(user_id=memory_user_id, message=text)
-        chunks = split_text(result_to_text(result), limit=adapter.max_message_chars)
-    except Exception:  # noqa: BLE001 - don't drop background message handling
-        logger.exception(
-            "Lỗi xử lý RAG cho channel=%s, user_id=%s",
-            message.channel,
-            memory_user_id,
-        )
-        chunks = [FALLBACK_TEXT]
+    emergency = check_input_guardrail(text)
+    if emergency is not None:
+        chunks = split_text(result_to_text(emergency), limit=adapter.max_message_chars)
+        return None, chunks
 
-    for chunk in chunks:
+    result = await answer_with_memory(
+        user_id=memory_user_id(message),
+        message=text,
+        persist_history=persist_history,
+    )
+    chunks = split_text(result_to_text(result), limit=adapter.max_message_chars)
+    return result, chunks
+
+
+async def _send_inbound_chunks(
+    message: InboundMessage,
+    chunks: list[str],
+    *,
+    sent_chunks: int = 0,
+    on_chunk_sent: Callable[[int], Awaitable[None]] | None = None,
+) -> None:
+    adapter = get_adapter(message.channel)
+    for index in range(sent_chunks, len(chunks)):
+        chunk = chunks[index]
         await _safe_send(adapter, message.sender_id, chunk)
+        if on_chunk_sent is not None:
+            await on_chunk_sent(index + 1)
+
+
+async def handle_inbound(
+    message: InboundMessage,
+    *,
+    chunks: list[str] | None = None,
+    sent_chunks: int = 0,
+    persist_history: bool = True,
+    on_chunk_sent: Callable[[int], Awaitable[None]] | None = None,
+) -> None:
+    if chunks is None:
+        _, chunks = await prepare_inbound(message, persist_history=persist_history)
+    await _send_inbound_chunks(
+        message,
+        chunks,
+        sent_chunks=sent_chunks,
+        on_chunk_sent=on_chunk_sent,
+    )
 
 
 async def _safe_send(adapter: ChannelAdapter, recipient_id: str, text: str) -> None:
-    try:
-        await adapter.send_text(recipient_id, text)
-    except Exception:  # noqa: BLE001
-        logger.exception(
-            "Không gửi được tin channel=%s cho recipient_id=%s",
-            adapter.name,
-            recipient_id,
-        )
+    await adapter.send_text(recipient_id, text)

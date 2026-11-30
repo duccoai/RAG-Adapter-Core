@@ -1,13 +1,13 @@
 import logging
 
-from fastapi import APIRouter, BackgroundTasks, Request
+from fastapi import APIRouter, Request
 from pydantic import ValidationError
 
 from app.channels.registry import get_adapter
 from app.channels.telegram.schemas import TelegramUpdate
 from app.core.config import settings
 from app.core.exceptions import AppBaseException
-from app.services.inbound_dispatcher import handle_inbound
+from app.services.inbound_dispatcher import claim_inbound
 
 logger = logging.getLogger(__name__)
 
@@ -15,7 +15,7 @@ router = APIRouter(prefix="/telegram", tags=["Telegram"])
 
 
 @router.post("/webhook", summary="Nhận sự kiện webhook từ Telegram Bot API")
-async def telegram_webhook(request: Request, background_tasks: BackgroundTasks):
+async def telegram_webhook(request: Request):
     if not settings.TELEGRAM_ENABLED:
         raise AppBaseException("Kênh Telegram chưa được bật.", status_code=503)
     if settings.TELEGRAM_WEBHOOK_SECRET is None:
@@ -37,5 +37,5 @@ async def telegram_webhook(request: Request, background_tasks: BackgroundTasks):
     if message is None:
         return {"success": True, "ignored": True}
 
-    background_tasks.add_task(handle_inbound, message)
-    return {"success": True, "ignored": False}
+    enqueued = await claim_inbound(message, adapter)
+    return {"success": True, "ignored": not enqueued}

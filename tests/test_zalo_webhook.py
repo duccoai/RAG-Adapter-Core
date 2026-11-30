@@ -13,7 +13,7 @@ from pydantic import SecretStr
 
 from api.v1 import zalo as zalo_api
 from app.channels.base import InboundMessage
-from app.channels.messages import FALLBACK_TEXT, HINT_TEXT
+from app.channels.messages import HINT_TEXT
 from app.channels.registry import initialize_adapters
 from app.core.config import settings
 from app.core.exceptions import AppBaseException, TransientServiceException, app_exception_handler
@@ -246,48 +246,61 @@ def test_webhook_returns_401_when_timestamp_missing(monkeypatch):
 
 
 def test_webhook_ignores_unsupported_event(client, monkeypatch):
-    handler = AsyncMock()
-    monkeypatch.setattr(zalo_api, "handle_inbound", handler)
+    claim = AsyncMock()
+    monkeypatch.setattr(zalo_api, "claim_inbound", claim)
 
     response = _signed_post(client, _body(event_name="follow"))
 
     assert response.status_code == 200
     assert response.json() == {"success": True, "ignored": True}
-    handler.assert_not_called()
+    claim.assert_not_awaited()
 
 
 def test_webhook_ignores_event_without_msg_id(client, monkeypatch):
-    handler = AsyncMock()
-    monkeypatch.setattr(zalo_api, "handle_inbound", handler)
+    claim = AsyncMock()
+    monkeypatch.setattr(zalo_api, "claim_inbound", claim)
     body = _body(message={"msg_id": "", "text": "hi"})
 
     response = _signed_post(client, body)
 
     assert response.json() == {"success": True, "ignored": True}
-    handler.assert_not_called()
+    claim.assert_not_awaited()
 
 
-def test_webhook_schedules_handler_for_valid_text_event(client, monkeypatch):
-    received: list[InboundMessage] = []
-
-    async def fake_handler(message: InboundMessage) -> None:
-        received.append(message)
-
-    monkeypatch.setattr(zalo_api, "handle_inbound", fake_handler)
+def test_webhook_queues_valid_text_event(client, monkeypatch):
+    claim = AsyncMock(return_value=True)
+    monkeypatch.setattr(zalo_api, "claim_inbound", claim)
 
     response = _signed_post(client, _body())
 
     assert response.status_code == 200
     assert response.json() == {"success": True, "ignored": False}
-    assert len(received) == 1
-    assert received[0].channel == "zalo"
-    assert received[0].sender_id == "user-1"
-    assert received[0].message_id == "msg-1"
-    assert received[0].text == "Đau đầu nên làm gì?"
+    claim.assert_awaited_once()
+    message = claim.await_args.args[0]
+    assert message.channel == "zalo"
+    assert message.sender_id == "user-1"
+    assert message.message_id == "msg-1"
+    assert message.text == "Đau đầu nên làm gì?"
+
+
+def test_webhook_returns_503_when_queue_write_fails(client, monkeypatch):
+    async def fail_enqueue(*_args):
+        raise AppBaseException(
+            "queue unavailable",
+            status_code=503,
+            retryable=True,
+        )
+
+    monkeypatch.setattr(zalo_api, "claim_inbound", fail_enqueue)
+
+    response = _signed_post(client, _body())
+
+    assert response.status_code == 503
+    assert response.json()["retryable"] is True
 
 
 # ---------------------------------------------------------------------------
-# 3. Xử lý nền (app/services/inbound_dispatcher.py)
+# 3. Xử lý hàng đợi inbound (app/services/inbound_dispatcher.py)
 # ---------------------------------------------------------------------------
 
 def _event(text: str = "Đau đầu nên làm gì?", msg_id: str = "msg-1") -> InboundMessage:
@@ -307,7 +320,6 @@ def _use_dispatcher(monkeypatch):
         send_text=AsyncMock(),
     )
     monkeypatch.setattr(inbound_dispatcher, "get_adapter", lambda _name: adapter)
-    monkeypatch.setattr(inbound_dispatcher, "claim_inbound", AsyncMock(return_value=True))
     return adapter
 
 
@@ -315,16 +327,18 @@ def _answer(text: str = "Nghỉ ngơi và uống đủ nước.") -> MedicalResp
     return MedicalResponseSchema(answer=text, sources=[], urgency_flag=False)
 
 
-def test_duplicate_event_is_not_answered(monkeypatch):
+def test_handler_does_not_claim_event_again(monkeypatch):
     adapter = _use_dispatcher(monkeypatch)
-    monkeypatch.setattr(inbound_dispatcher, "claim_inbound", AsyncMock(return_value=False))
-    rag = AsyncMock()
+    claim = AsyncMock()
+    monkeypatch.setattr(inbound_dispatcher, "claim_inbound", claim)
+    rag = AsyncMock(side_effect=RuntimeError("LLM down"))
     monkeypatch.setattr(inbound_dispatcher, "answer_with_memory", rag)
 
-    asyncio.run(inbound_dispatcher.handle_inbound(_event()))
+    with pytest.raises(RuntimeError, match="LLM down"):
+        asyncio.run(inbound_dispatcher.handle_inbound(_event()))
 
-    adapter.send_text.assert_not_awaited()
-    rag.assert_not_awaited()
+    claim.assert_not_awaited()
+    rag.assert_awaited_once()
 
 
 def test_too_short_text_gets_hint(monkeypatch):
@@ -347,15 +361,15 @@ def test_too_long_text_gets_hint(monkeypatch):
     adapter.send_text.assert_awaited_once_with("user-1", HINT_TEXT)
 
 
-def test_rag_failure_sends_fallback_text(monkeypatch):
-    adapter = _use_dispatcher(monkeypatch)
+def test_rag_failure_propagates(monkeypatch):
+    _use_dispatcher(monkeypatch)
     monkeypatch.setattr(
         inbound_dispatcher, "answer_with_memory", AsyncMock(side_effect=RuntimeError("LLM down"))
     )
 
-    asyncio.run(inbound_dispatcher.handle_inbound(_event()))
+    with pytest.raises(RuntimeError, match="LLM down"):
+        asyncio.run(inbound_dispatcher.handle_inbound(_event()))
 
-    adapter.send_text.assert_awaited_once_with("user-1", FALLBACK_TEXT)
 
 
 def test_successful_answer_is_sent_chunk_by_chunk(monkeypatch):
@@ -372,7 +386,7 @@ def test_successful_answer_is_sent_chunk_by_chunk(monkeypatch):
     assert adapter.send_text.await_count == 2
 
 
-def test_send_failure_does_not_propagate(monkeypatch):
+def test_send_failure_propagates(monkeypatch):
     adapter = _use_dispatcher(monkeypatch)
     monkeypatch.setattr(inbound_dispatcher, "answer_with_memory", AsyncMock(return_value=_answer()))
     monkeypatch.setattr(
@@ -380,8 +394,8 @@ def test_send_failure_does_not_propagate(monkeypatch):
     )
     adapter.send_text = AsyncMock(side_effect=ConnectionError("Zalo down"))
 
-    # Nền không được ném lỗi ra ngoài
-    asyncio.run(inbound_dispatcher.handle_inbound(_event()))
+    with pytest.raises(ConnectionError, match="Zalo down"):
+        asyncio.run(inbound_dispatcher.handle_inbound(_event()))
 
 
 # ---------------------------------------------------------------------------

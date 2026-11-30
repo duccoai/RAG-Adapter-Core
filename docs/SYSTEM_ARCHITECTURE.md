@@ -13,7 +13,8 @@ Nét liền là đường đã có trong code. Nét đứt là thành phần ch�
 flowchart LR
     subgraph Clients["Client"]
         C1["HTTP client"]
-        C2["Zalo OA webhook (chưa triển khai)"]
+        C2["Zalo OA webhook"]
+        C3["Telegram webhook"]
     end
 
     subgraph App["FastAPI - app/main.py"]
@@ -24,9 +25,13 @@ flowchart LR
 
     subgraph API["API v1 - api/v1"]
         CHAT["chat.py: POST /api/v1/chat"]
+        WH["Zalo / Telegram: xác thực + enqueue"]
     end
 
     subgraph Services["Services - app/services"]
+        Q["inbound_queue.py: dedup + Redis Stream"]
+        W["app/worker.py: consumer group"]
+        DIS["inbound_dispatcher.py"]
         RAG["rag_engine.py"]
         EMB["embedding.py"]
         ING["ingestion.py"]
@@ -34,12 +39,12 @@ flowchart LR
 
     subgraph Data["Data - app/db"]
         VS["pgvector_store.py: asyncpg pool"]
-        RC["redis_cache.py (trống)"]
+        RC["redis_cache.py: cache, memory, queue"]
     end
 
     subgraph Infra["Hạ tầng Docker"]
         PG[("PostgreSQL 16 + pgvector")]
-        RD[("Redis 7")]
+        RD[("Redis 7: AOF + Streams")]
     end
 
     GEM["Google Gemini API: LLM + Embedding"]
@@ -48,6 +53,12 @@ flowchart LR
     C1 --> MW --> CHAT
     C1 --> HC
     CHAT --> RAG
+    C2 --> MW --> WH
+    C3 --> MW --> WH
+    WH --> Q --> RC --> RD
+    RD --> W --> DIS
+    DIS --> RAG
+    DIS --> RC
     RAG --> EMB
     EMB --> GEM
     RAG --> GEM
@@ -58,9 +69,6 @@ flowchart LR
     SCRIPT --> RAG
     SCRIPT --> VS
 
-    C2 -.-> CHAT
-    RC -.-> RD
-    RD -.- PG
 ```
 
 ---
@@ -70,12 +78,14 @@ flowchart LR
 | Tầng | Thư mục / file | Trách nhiệm | Phụ thuộc chính |
 |---|---|---|---|
 | **Entry & Cross-cutting** | `app/main.py`, `app/core/*` | Khởi tạo app, CORS, đo thời gian xử lý, handler lỗi tập trung, cấu hình | FastAPI, pydantic-settings |
-| **API** | `api/v1/router.py`, `api/v1/chat.py` | Nhận request, gọi service, map kết quả sang response | `app/schemas`, `rag_engine` |
+| **API** | `api/v1/router.py`, `api/v1/chat.py`, `api/v1/zalo.py`, `api/v1/telegram.py` | Nhận request; xác thực, parse và enqueue webhook | `app/schemas`, dispatcher, Redis |
+| **Worker** | `app/worker.py` | Đọc Redis Stream, chạy xử lý inbound, ACK khi thành công | Redis Streams, dispatcher |
+| **Services (Inbound)** | `app/services/inbound_queue.py`, `app/services/inbound_dispatcher.py` | Chống trùng + enqueue nguyên tử; định tuyến xử lý và gửi tin | Redis, `ChannelAdapter`, RAG |
 | **Schema** | `app/schemas/chat_schema.py`, `app/schemas/medical.py` | Định nghĩa request, response và output LLM | Pydantic v2 |
 | **Services (Business)** | `app/services/rag_engine.py` | Guardrail, điều phối RAG, gọi LLM, fallback model | `embedding`, `pgvector_store`, `google-genai` |
 | **Services (Embedding)** | `app/services/embedding.py` | Gọi Gemini Embedding, retry, pacing, phân loại task type | `google-genai`, `tenacity` |
 | **Services (Ingestion)** | `app/services/ingestion.py` | PDF -> Markdown -> làm sạch -> chunk 2 tầng | `pymupdf4llm`, LangChain splitters |
-| **Data access** | `app/db/pgvector_store.py` | Pool asyncpg, DDL, upsert, tìm kiếm HNSW | `asyncpg`, `pgvector` |
+| **Data access** | `app/db/pgvector_store.py`, `app/db/redis_cache.py` | Pool asyncpg, DDL, tìm kiếm HNSW; Redis client cho cache, memory và queue | `asyncpg`, `pgvector`, `redis` |
 | **Batch / CLI** | `scripts/ingest_pdfs.py` | Điều phối nạp toàn bộ PDF | `ingestion`, `rag_engine`, `pgvector_store` |
 
 ### 2.1. Quy tắc phụ thuộc thực tế
@@ -107,8 +117,11 @@ Lưu ý: `rag_engine.py` đang làm cả việc điều phối RAG lẫn luồng
 ### 3.2. Redis 7
 
 - Image: `redis:7-alpine` (service `redis`, port 6379), bật `--appendonly yes`.
-- Biến cấu hình: `REDIS_URL` trong `app/core/config.py`.
-- **Trạng thái:** không có code nào kết nối Redis. `app/db/redis_cache.py` trống. Đây là hạ tầng chờ sử dụng, xem [PROJECT_STATUS.md](./PROJECT_STATUS.md).
+- Biến cấu hình: `REDIS_URL`, `REDIS_KEY_PREFIX` trong `app/core/config.py`.
+- Redis lưu hội thoại/cache và inbound stream. `inbound_queue.py` dùng Lua script để claim ID chống trùng và `XADD` nguyên tử.
+- Worker dùng consumer group và `XAUTOCLAIM` để nhận lại pending sau `INBOUND_QUEUE_RETRY_DELAY_SECONDS`; giới hạn thời gian xử lý mỗi message bằng `INBOUND_MESSAGE_TIMEOUT_SECONDS`.
+- Trạng thái gồm câu trả lời RAG, cờ ghi history idempotent và số chunk đã gửi được lưu theo message ID; lỗi retryable giữ pending, lỗi không retry được hoặc quá `INBOUND_QUEUE_MAX_ATTEMPTS` chuyển vào `<stream>:dead`.
+- Đây là xử lý ít nhất một lần: tiến trình có thể gửi thành công rồi dừng trước `XACK`, khiến message được gửi lại.
 
 ### 3.3. Google Gemini API
 
@@ -121,8 +134,8 @@ Lưu ý: `rag_engine.py` đang làm cả việc điều phối RAG lẫn luồng
 
 ### 3.4. Zalo OA
 
-- Chỉ có biến cấu hình (`ZALO_APP_SECRET`, `ZALO_OA_ACCESS_TOKEN`) và một dòng comment trong `api/v1/router.py`.
-- Không có webhook, không có service, không có schema. Xem [PROJECT_STATUS.md](./PROJECT_STATUS.md).
+- Webhook được xác thực và parse trong `api/v1/zalo.py`; message hợp lệ được enqueue vào Redis Stream.
+- `ZaloAdapter` gửi câu trả lời từ worker; token được quản lý trong Redis.
 
 ---
 
@@ -131,14 +144,18 @@ Lưu ý: `rag_engine.py` đang làm cả việc điều phối RAG lẫn luồng
 | Từ | Đến | Giao thức / cách gọi | Ghi chú |
 |---|---|---|---|
 | Client | FastAPI | HTTP/JSON | Không có xác thực |
+| Zalo / Telegram webhook | FastAPI | HTTP webhook | Kiểm tra chữ ký/secret trước khi parse |
+| API webhook | `inbound_queue.enqueue_if_new` | Lua script trên Redis | Claim dedup và `XADD` trong cùng thao tác |
+| `app/worker.py` | Redis Stream | Consumer group, `XREADGROUP` / `XAUTOCLAIM` | Lỗi giữ pending; thành công mới `XACK` |
+| Worker dispatcher | Channel adapter | Gọi hàm async trong worker process | Lỗi LLM/gửi tin được ném lên worker |
 | API `chat.py` | `rag_engine.answer_medical_query` | Gọi hàm async trong cùng process | Tham số `top_k=3`, `similarity_threshold=0.5` được hardcode tại endpoint |
 | `rag_engine` | `embedding.embed_queries` | Gọi hàm async | Timeout 6.0s bọc toàn bộ retrieval |
 | `embedding` | Gemini Embedding | HTTPS qua `google-genai` | Retry qua `tenacity` |
 | `rag_engine` | `pgvector_store.search_similar_vectors` | Gọi hàm async, pool asyncpg | Mỗi truy vấn chạy trong transaction |
 | `rag_engine` | Gemini LLM | HTTPS qua `google-genai` | Fallback tuần tự qua `LLM_MODELS` |
-| `scripts/ingest_pdfs.py` | Các service | Gọi hàm trực tiếp, chạy tuần tự từng file | Không có queue hay worker |
+| `scripts/ingest_pdfs.py` | Các service | Gọi hàm trực tiếp, chạy tuần tự từng file | Nạp tài liệu vẫn chạy CLI, không đi qua inbound queue |
 
-Toàn bộ hệ thống chạy trong **một process** Python. Không có message queue, không có worker tách rời.
+API và inbound worker chạy trong **các process/container riêng**. Redis Streams là ranh giới bền vững giữa webhook và xử lý; Redis bật AOF trong Docker Compose.
 
 ---
 
@@ -160,5 +177,5 @@ Chi tiết mã lỗi và format response: [API_DOCUMENTATION.md](./API_DOCUMENTA
 
 1. **Số chiều vector cố định theo schema:** `vector({EMBEDDING_DIMENSIONS})` được tạo khi DDL chạy lần đầu. Đổi cấu hình không tự đổi cột đã tồn tại.
 2. **Schema không có migration:** mọi thay đổi bảng phải làm thủ công hoặc qua `init_vector_db()`.
-3. **Pool DB được tạo lazy và không đóng khi app tắt:** `close_db_pool()` chỉ được gọi từ script và test.
+3. **Pool DB được tạo lazy:** API và worker đều đóng pool bằng `close_db_pool()` khi tắt.
 4. **Model LLM được cấu hình trong code:** danh sách `LLM_MODELS` nằm trong `rag_engine.py`, không đưa qua `Settings`.

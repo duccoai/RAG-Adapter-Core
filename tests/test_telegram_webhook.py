@@ -100,20 +100,47 @@ def test_webhook_returns_400_for_invalid_update_schema(client):
     assert response.status_code == 400
 
 
-def test_webhook_accepts_valid_update_and_schedules_handler(client, monkeypatch):
-    handler = AsyncMock()
-    monkeypatch.setattr(telegram_api, "handle_inbound", handler)
+def test_webhook_accepts_valid_update_and_queues_message(client, monkeypatch):
+    claim = AsyncMock(return_value=True)
+    monkeypatch.setattr(telegram_api, "claim_inbound", claim)
 
     response = _post(client, _body(update_id=9876))
 
     assert response.status_code == 200
     assert response.json() == {"success": True, "ignored": False}
-    handler.assert_awaited_once()
-    message = handler.await_args.args[0]
+    claim.assert_awaited_once()
+    message = claim.await_args.args[0]
     assert message.channel == "telegram"
     assert message.sender_id == "5678"
     assert message.message_id == "9876"
     assert message.text == "How can I sleep better?"
+
+
+def test_webhook_returns_503_when_queue_write_fails(client, monkeypatch):
+    async def fail_enqueue(*_args):
+        raise AppBaseException(
+            "queue unavailable",
+            status_code=503,
+            retryable=True,
+        )
+
+    monkeypatch.setattr(telegram_api, "claim_inbound", fail_enqueue)
+
+    response = _post(client, _body())
+
+    assert response.status_code == 503
+    assert response.json()["retryable"] is True
+
+
+def test_webhook_ignores_duplicate_message(client, monkeypatch):
+    claim = AsyncMock(return_value=False)
+    monkeypatch.setattr(telegram_api, "claim_inbound", claim)
+
+    response = _post(client, _body())
+
+    assert response.status_code == 200
+    assert response.json() == {"success": True, "ignored": True}
+    claim.assert_awaited_once()
 
 
 @pytest.mark.parametrize(
@@ -127,8 +154,8 @@ def test_webhook_ignores_group_chats_and_bots(
     chat_type,
     is_bot,
 ):
-    handler = AsyncMock()
-    monkeypatch.setattr(telegram_api, "handle_inbound", handler)
+    claim = AsyncMock()
+    monkeypatch.setattr(telegram_api, "claim_inbound", claim)
 
     response = _post(
         client,
@@ -137,4 +164,4 @@ def test_webhook_ignores_group_chats_and_bots(
 
     assert response.status_code == 200
     assert response.json() == {"success": True, "ignored": True}
-    handler.assert_not_awaited()
+    claim.assert_not_awaited()
