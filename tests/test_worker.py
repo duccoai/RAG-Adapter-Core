@@ -1,5 +1,6 @@
 import asyncio
 import json
+import logging
 from datetime import datetime, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -8,6 +9,7 @@ import pytest
 
 from app.channels.base import InboundMessage
 from app.core.config import settings
+from app.db.chat_history_store import ChatHistoryPersistenceError
 from app.schemas.medical import MedicalResponseSchema
 from app.services import inbound_dispatcher
 from app import worker
@@ -212,7 +214,7 @@ def test_retry_resumes_from_saved_chunk_without_regenerating_answer(monkeypatch)
     redis.xack.assert_awaited_once_with("test:stream", "test:workers", "1-0")
 
 
-def test_database_retry_does_not_resend_answer_to_user(monkeypatch):
+def test_database_retry_does_not_resend_answer_to_user(monkeypatch, caplog):
     redis = FakeRedis()
     answer = AsyncMock(
         return_value=MedicalResponseSchema(
@@ -223,7 +225,11 @@ def test_database_retry_does_not_resend_answer_to_user(monkeypatch):
     )
     save_turn = AsyncMock(
         side_effect=[
-            RuntimeError("chat history persistence failed"),
+            ChatHistoryPersistenceError(
+                "telegram:123",
+                "update-1",
+                "08006",
+            ),
             None,
         ]
     )
@@ -243,11 +249,16 @@ def test_database_retry_does_not_resend_answer_to_user(monkeypatch):
         second = await process_message(redis, "1-0", fields)
         return first, second
 
-    first, second = asyncio.run(scenario())
+    with caplog.at_level(logging.ERROR):
+        first, second = asyncio.run(scenario())
 
     assert (first, second) == (False, True)
     answer.assert_awaited_once()
     send.assert_awaited_once()
+    assert "A valid health question" not in caplog.text
+    assert "A sufficiently long answer." not in caplog.text
+    assert "telegram:123" in caplog.text
+    assert message.message_id in caplog.text
     assert save_turn.await_count == 2
     save_turn.assert_awaited_with(
         user_key="telegram:123",

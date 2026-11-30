@@ -16,7 +16,10 @@ from app.channels.telegram.client import close_telegram_client
 from app.channels.zalo.client import close_zalo_client
 from app.core.config import settings
 from app.core.exceptions import AppBaseException
-from app.db.chat_history_store import save_chat_turn
+from app.db.chat_history_store import (
+    ChatHistoryPersistenceError,
+    save_chat_turn,
+)
 from app.db.pgvector_store import close_db_pool, init_vector_db
 from app.db.redis_cache import close_redis, get_redis
 from app.schemas.medical import MedicalResponseSchema
@@ -107,12 +110,19 @@ async def process_message(
     entry_id: str,
     fields: Mapping[str, str],
 ) -> bool:
+    user_key, request_id = _request_log_context(fields)
     dead_letter_marker = _dead_letter_marker_key(entry_id)
     if await redis.exists(dead_letter_marker):
         try:
             await _ack(redis, entry_id)
-        except Exception:
-            logger.exception("Không thể ACK inbound đã chuyển dead-letter entry_id=%s", entry_id)
+        except Exception as exc:
+            logger.error(
+                "Không thể ACK inbound đã chuyển dead-letter "
+                "user_key=%s request_id=%s error_type=%s",
+                user_key,
+                request_id,
+                type(exc).__name__,
+            )
             return False
         return True
 
@@ -122,11 +132,21 @@ async def process_message(
             timeout=settings.INBOUND_MESSAGE_TIMEOUT_SECONDS,
         )
     except Exception as exc:
-        logger.exception(
-            "Xử lý inbound thất bại entry_id=%s error_type=%s",
-            entry_id,
-            type(exc).__name__,
-        )
+        if isinstance(exc, ChatHistoryPersistenceError):
+            logger.error(
+                "Chat history persistence failed user_key=%s request_id=%s "
+                "error_code=%s",
+                exc.user_key,
+                exc.request_id,
+                exc.error_code,
+            )
+        else:
+            logger.error(
+                "Xử lý inbound thất bại user_key=%s request_id=%s error_type=%s",
+                user_key,
+                request_id,
+                type(exc).__name__,
+            )
         try:
             attempts = await redis.incr(_attempt_key(entry_id))
             await redis.expire(
@@ -146,17 +166,25 @@ async def process_message(
             await _notify_dead_letter(fields, entry_id)
             await _ack(redis, entry_id)
             return True
-        except Exception:
-            logger.exception(
-                "Không thể hoàn tất retry/dead-letter inbound entry_id=%s; giữ pending",
-                entry_id,
+        except Exception as exc:
+            logger.error(
+                "Không thể hoàn tất retry/dead-letter inbound "
+                "user_key=%s request_id=%s error_type=%s",
+                user_key,
+                request_id,
+                type(exc).__name__,
             )
             return False
 
     try:
         await _ack(redis, entry_id)
-    except Exception:
-        logger.exception("Không thể ACK inbound entry_id=%s; giữ pending", entry_id)
+    except Exception as exc:
+        logger.error(
+            "Không thể ACK inbound user_key=%s request_id=%s error_type=%s",
+            user_key,
+            request_id,
+            type(exc).__name__,
+        )
         return False
     return True
 
@@ -300,6 +328,14 @@ def _stream_data(fields: Mapping[str, str]) -> str:
     if data is None:
         raise ValueError("Inbound stream entry is missing its data field.")
     return data
+
+
+def _request_log_context(fields: Mapping[str, str]) -> tuple[str, str]:
+    try:
+        message = deserialize_inbound(_stream_data(fields))
+    except Exception:
+        return "unknown", "unknown"
+    return memory_user_id(message), message.message_id
 
 
 async def _write_dead_letter(

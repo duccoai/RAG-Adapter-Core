@@ -66,6 +66,8 @@ def test_save_chat_turn_retries_without_logging_message_content(monkeypatch, cap
         "private answer",
     ]
     assert "08006" in caplog.text
+    assert "telegram:123" in caplog.text
+    assert "update-1" in caplog.text
     assert "private question" not in caplog.text
     assert "private answer" not in caplog.text
     sleep.assert_awaited_once()

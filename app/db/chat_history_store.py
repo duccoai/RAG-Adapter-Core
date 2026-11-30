@@ -39,6 +39,12 @@ _DELETE_EXPIRED_CHAT_TURNS_SQL = """
 class ChatHistoryPersistenceError(RuntimeError):
     """Raised after chat history persistence retries are exhausted."""
 
+    def __init__(self, user_key: str, request_id: str, error_code: str):
+        super().__init__("Chat history persistence failed after retries.")
+        self.user_key = user_key
+        self.request_id = request_id
+        self.error_code = error_code
+
 
 async def save_chat_turn(
     user_key: str,
@@ -61,14 +67,19 @@ async def save_chat_turn(
         except Exception as exc:
             error_code = getattr(exc, "sqlstate", None) or type(exc).__name__
             logger.warning(
-                "Chat history write failed attempt=%d/%d error_code=%s",
+                "Chat history write failed user_key=%s request_id=%s "
+                "attempt=%d/%d error_code=%s",
+                user_key,
+                request_id,
                 attempt,
                 _MAX_WRITE_ATTEMPTS,
                 error_code,
             )
             if attempt == _MAX_WRITE_ATTEMPTS:
                 raise ChatHistoryPersistenceError(
-                    "Chat history persistence failed after retries."
+                    user_key,
+                    request_id,
+                    error_code,
                 ) from None
             await asyncio.sleep(_RETRY_DELAY_SECONDS * (2 ** (attempt - 1)))
 
