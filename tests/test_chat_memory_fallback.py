@@ -13,11 +13,13 @@ class FakeRedis:
         self.items = []
         self.expiry = None
         self.deleted_key = None
+        self.eval_calls = 0
 
     async def lrange(self, _key, _start, _end):
         return list(self.items)
 
     async def eval(self, _script, _numkeys, _key, expiry, *items):
+        self.eval_calls += 1
         if not self.items:
             self.items.extend(items)
             self.expiry = int(expiry)
@@ -25,6 +27,7 @@ class FakeRedis:
 
     async def delete(self, key):
         self.deleted_key = key
+        self.items.clear()
         return 1
 
 
@@ -84,3 +87,35 @@ def test_reset_raises_if_either_store_delete_fails(monkeypatch, failure_source):
 
     redis_delete.assert_awaited_once_with(chat_memory._memory_key("test-user"))
     postgres_delete.assert_awaited_once_with("test-user")
+
+
+def test_reset_clears_both_stores_and_history_is_not_restored(monkeypatch):
+    redis = FakeRedis()
+    redis.items = [
+        json.dumps({"role": "user", "content": "old question"}),
+        json.dumps({"role": "assistant", "content": "old answer"}),
+    ]
+    database_turns = [("old question", "old answer")]
+
+    async def delete_turns(_user_key):
+        database_turns.clear()
+
+    load_recent = AsyncMock(side_effect=lambda *_args, **_kwargs: list(database_turns))
+    monkeypatch.setattr(chat_memory, "get_redis", lambda: redis)
+    monkeypatch.setattr(chat_memory, "delete_chat_turns", delete_turns)
+    monkeypatch.setattr(chat_memory, "load_recent_chat_turns", load_recent)
+
+    async def scenario():
+        await chat_memory.clear_history("test-user")
+        return await chat_memory.load_history("test-user")
+
+    assert asyncio.run(scenario()) == []
+    assert redis.items == []
+    assert redis.deleted_key == chat_memory._memory_key("test-user")
+    assert database_turns == []
+    assert redis.eval_calls == 0
+    load_recent.assert_awaited_once_with(
+        "test-user",
+        limit=settings.REDIS_MEMORY_MAX_TURNS,
+        within_seconds=settings.REDIS_MEMORY_TTL_SECONDS,
+    )

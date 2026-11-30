@@ -10,6 +10,7 @@ from pydantic import SecretStr
 from api.v1 import chat as chat_api
 from app.core.config import settings
 from app.core.exceptions import AppBaseException, app_exception_handler
+from app.services import chat_memory
 
 CHAT_URL = "/api/v1/chat"
 RESET_URL = f"{CHAT_URL}/memory/reset"
@@ -139,15 +140,26 @@ def test_reset_only_clears_http_namespaced_memory_key(client, monkeypatch):
 
 def test_reset_does_not_report_success_when_storage_delete_fails(client, monkeypatch):
     monkeypatch.setattr(settings, "CHAT_API_KEY", SecretStr(API_KEY))
+    redis = SimpleNamespace(delete=AsyncMock(return_value=1))
+    postgres_delete = AsyncMock(
+        side_effect=RuntimeError("database delete failed")
+    )
     monkeypatch.setattr(
-        chat_api,
-        "clear_history",
-        AsyncMock(side_effect=RuntimeError("storage delete failed")),
+        chat_memory,
+        "get_redis",
+        lambda: redis,
+    )
+    monkeypatch.setattr(chat_memory, "delete_chat_turns", postgres_delete)
+
+    response = TestClient(
+        client.app,
+        raise_server_exceptions=False,
+    ).post(
+        RESET_URL,
+        headers={"X-API-Key": API_KEY},
+        json={"user_id": "telegram:1"},
     )
 
-    with pytest.raises(RuntimeError, match="storage delete failed"):
-        client.post(
-            RESET_URL,
-            headers={"X-API-Key": API_KEY},
-            json={"user_id": "telegram:1"},
-        )
+    assert response.status_code == 500
+    redis.delete.assert_awaited_once_with("medrag:memory:http:telegram:1")
+    postgres_delete.assert_awaited_once_with("http:telegram:1")

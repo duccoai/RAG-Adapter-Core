@@ -11,6 +11,19 @@ class DatabaseError(Exception):
     sqlstate = "08006"
 
 
+class IdempotentInsertConnection:
+    def __init__(self):
+        self.rows = {}
+
+    async def execute(self, sql, user_key, request_id, question, answer):
+        assert "ON CONFLICT (user_key, request_id) DO NOTHING" in sql
+        key = (user_key, request_id)
+        if key in self.rows:
+            return "INSERT 0 0"
+        self.rows[key] = (question, answer)
+        return "INSERT 0 1"
+
+
 def test_save_chat_turn_retries_without_logging_message_content(monkeypatch, caplog):
     connection = SimpleNamespace(
         execute=AsyncMock(
@@ -56,6 +69,34 @@ def test_save_chat_turn_retries_without_logging_message_content(monkeypatch, cap
     assert "private question" not in caplog.text
     assert "private answer" not in caplog.text
     sleep.assert_awaited_once()
+
+
+def test_duplicate_user_request_id_does_not_create_another_turn(monkeypatch):
+    connection = IdempotentInsertConnection()
+
+    @asynccontextmanager
+    async def acquire():
+        yield connection
+
+    monkeypatch.setattr(
+        chat_history_store,
+        "get_db_pool",
+        AsyncMock(return_value=SimpleNamespace(acquire=acquire)),
+    )
+
+    async def scenario():
+        await chat_history_store.save_chat_turn(
+            "http:user-1", "request-1", "question", "answer"
+        )
+        await chat_history_store.save_chat_turn(
+            "http:user-1", "request-1", "question", "answer"
+        )
+
+    asyncio.run(scenario())
+
+    assert connection.rows == {
+        ("http:user-1", "request-1"): ("question", "answer")
+    }
 
 
 def test_load_recent_chat_turns_limits_window_and_returns_ordered_rows(monkeypatch):
