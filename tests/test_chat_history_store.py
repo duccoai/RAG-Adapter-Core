@@ -56,3 +56,37 @@ def test_save_chat_turn_retries_without_logging_message_content(monkeypatch, cap
     assert "private question" not in caplog.text
     assert "private answer" not in caplog.text
     sleep.assert_awaited_once()
+
+
+def test_load_recent_chat_turns_limits_window_and_returns_ordered_rows(monkeypatch):
+    rows = [
+        {"user_message": "old question", "assistant_message": "old answer"},
+        {"user_message": "new question", "assistant_message": "new answer"},
+    ]
+    connection = SimpleNamespace(fetch=AsyncMock(return_value=rows))
+
+    @asynccontextmanager
+    async def acquire():
+        yield connection
+
+    monkeypatch.setattr(
+        chat_history_store,
+        "get_db_pool",
+        AsyncMock(return_value=SimpleNamespace(acquire=acquire)),
+    )
+
+    result = asyncio.run(
+        chat_history_store.load_recent_chat_turns(
+            "test-user",
+            limit=5,
+            within_seconds=86400,
+        )
+    )
+
+    sql, *parameters = connection.fetch.await_args.args
+    assert "created_at >= NOW() - ($2::double precision * INTERVAL '1 second')" in sql
+    assert "ORDER BY created_at DESC, id DESC" in sql
+    assert "LIMIT $3" in sql
+    assert "ORDER BY created_at ASC, id ASC" in sql
+    assert parameters == ["test-user", 86400.0, 5]
+    assert result == [("old question", "old answer"), ("new question", "new answer")]

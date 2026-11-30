@@ -51,6 +51,7 @@ def _answer(sources: list[str] | None = None, urgency: bool = False, text: str =
 @pytest.fixture(autouse=True)
 def _isolated_redis(monkeypatch):
     monkeypatch.setattr(settings, "REDIS_KEY_PREFIX", TEST_PREFIX)
+    monkeypatch.setattr(chat_memory, "load_recent_chat_turns", AsyncMock(return_value=[]))
     _run(_purge_test_keys())
     yield
     _run(_purge_test_keys())

@@ -3,9 +3,22 @@ import json
 import logging
 
 from app.core.config import settings
+from app.db.chat_history_store import load_recent_chat_turns
 from app.db.redis_cache import get_redis
 
 logger = logging.getLogger(__name__)
+
+_RESTORE_HISTORY_IF_EMPTY_SCRIPT = """
+if redis.call("EXISTS", KEYS[1]) == 0 then
+    for i = 2, #ARGV do
+        redis.call("RPUSH", KEYS[1], ARGV[i])
+    end
+    if #ARGV > 1 then
+        redis.call("EXPIRE", KEYS[1], ARGV[1])
+    end
+end
+return redis.call("LRANGE", KEYS[1], 0, -1)
+"""
 
 _APPEND_TURN_ONCE_SCRIPT = """
 local key_type = redis.call("TYPE", KEYS[1]).ok
@@ -36,12 +49,60 @@ def _clip(text: str) -> str:
 
 
 async def load_history(user_id: str) -> list[dict[str, str]]:
-    """Trả về lịch sử theo thứ tự cũ -> mới. Lỗi Redis trả về danh sách rỗng."""
+    """Load lịch sử cũ -> mới, khôi phục từ PostgreSQL khi Redis bị miss."""
     try:
         raw_items = await get_redis().lrange(_memory_key(user_id), 0, -1)
     except Exception as exc:  # noqa: BLE001
         logger.warning("Không đọc được memory (user_id=%s): %s", user_id, exc)
+        raw_items = []
+
+    if raw_items:
+        return [json.loads(item) for item in raw_items]
+
+    try:
+        recent_turns = await load_recent_chat_turns(
+            user_id,
+            limit=settings.REDIS_MEMORY_MAX_TURNS,
+            within_seconds=settings.REDIS_MEMORY_TTL_SECONDS,
+        )
+    except Exception as exc:
+        error_code = getattr(exc, "sqlstate", None) or type(exc).__name__
+        logger.warning(
+            "Không đọc được lịch sử từ PostgreSQL error_code=%s",
+            error_code,
+        )
         return []
+
+    history = [
+        message
+        for question, answer in recent_turns
+        for message in (
+            {"role": "user", "content": _clip(question)},
+            {"role": "assistant", "content": _clip(answer)},
+        )
+    ]
+    if not history:
+        return []
+
+    serialized_history = [
+        json.dumps(message, ensure_ascii=False)
+        for message in history
+    ]
+    try:
+        raw_items = await get_redis().eval(
+            _RESTORE_HISTORY_IF_EMPTY_SCRIPT,
+            1,
+            _memory_key(user_id),
+            settings.REDIS_MEMORY_TTL_SECONDS,
+            *serialized_history,
+        )
+    except Exception as exc:  # noqa: BLE001
+        logger.warning(
+            "Không nạp lại được memory vào Redis (user_id=%s): %s",
+            user_id,
+            exc,
+        )
+        return history
     return [json.loads(item) for item in raw_items]
 
 

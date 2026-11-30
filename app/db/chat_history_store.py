@@ -17,6 +17,18 @@ _INSERT_CHAT_TURN_SQL = """
     VALUES ($1, $2, $3, $4)
     ON CONFLICT (user_key, request_id) DO NOTHING
 """
+_SELECT_RECENT_CHAT_TURNS_SQL = """
+    SELECT user_message, assistant_message
+    FROM (
+        SELECT id, user_message, assistant_message, created_at
+        FROM chat_turns
+        WHERE user_key = $1
+          AND created_at >= NOW() - ($2::double precision * INTERVAL '1 second')
+        ORDER BY created_at DESC, id DESC
+        LIMIT $3
+    ) AS recent_turns
+    ORDER BY created_at ASC, id ASC
+"""
 
 
 class ChatHistoryPersistenceError(RuntimeError):
@@ -54,3 +66,23 @@ async def save_chat_turn(
                     "Chat history persistence failed after retries."
                 ) from None
             await asyncio.sleep(_RETRY_DELAY_SECONDS * (2 ** (attempt - 1)))
+
+
+async def load_recent_chat_turns(
+    user_key: str,
+    *,
+    limit: int,
+    within_seconds: int,
+) -> list[tuple[str, str]]:
+    pool = await get_db_pool()
+    async with pool.acquire() as connection:
+        rows = await connection.fetch(
+            _SELECT_RECENT_CHAT_TURNS_SQL,
+            user_key,
+            float(within_seconds),
+            limit,
+        )
+    return [
+        (row["user_message"], row["assistant_message"])
+        for row in rows
+    ]
