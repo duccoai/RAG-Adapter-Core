@@ -60,6 +60,26 @@ def test_evaluation_metrics_and_refusal_rates():
     assert summary["p95_ms"] >= summary["p50_ms"]
 
 
+def test_summary_uses_hit_mrr_and_refusal_rate_denominators():
+    results = [
+        {"answerable": True, "has_context": True, "first_relevant_rank": 1, "latency_ms": 1.0},
+        {"answerable": True, "has_context": True, "first_relevant_rank": 2, "latency_ms": 2.0},
+        {"answerable": True, "has_context": True, "first_relevant_rank": 3, "latency_ms": 3.0},
+        {"answerable": True, "has_context": False, "first_relevant_rank": None, "latency_ms": 4.0},
+        {"answerable": False, "has_context": False, "first_relevant_rank": None, "latency_ms": 5.0},
+        {"answerable": False, "has_context": True, "first_relevant_rank": None, "latency_ms": 6.0},
+    ]
+
+    summary = summarize_results(results)
+
+    assert summary["hit_at_3"] == 3 / 4
+    assert summary["mrr"] == (1 + 1 / 2 + 1 / 3) / 4
+    assert summary["correct_refusals"] == 1
+    assert summary["correct_refusal_rate"] == 1 / 2
+    assert summary["false_refusals"] == 1
+    assert summary["false_refusal_rate"] == 1 / 4
+
+
 def test_percentile_interpolates_between_measurements():
     assert _percentile([10.0, 20.0, 30.0, 40.0], 0.5) == 25.0
 
