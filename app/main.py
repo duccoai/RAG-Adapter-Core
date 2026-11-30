@@ -1,6 +1,7 @@
-from contextlib import asynccontextmanager
+import asyncio
+import logging
 import time
-
+from contextlib import asynccontextmanager, suppress
 
 from app.db.redis_cache import close_redis, init_redis
 from api.v1.router import api_router
@@ -10,6 +11,7 @@ from app.core.exceptions import (
     app_exception_handler,
     unhandled_exception_handler,
 )
+from app.db.chat_history_store import delete_expired_chat_turns
 from app.db.pgvector_store import close_db_pool, init_vector_db
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -18,18 +20,46 @@ from app.channels.registry import initialize_adapters
 from app.channels.telegram.client import close_telegram_client
 from app.channels.zalo.client import close_zalo_client
 
+logger = logging.getLogger(__name__)
+
+
+async def _chat_history_retention_loop() -> None:
+    while True:
+        try:
+            deleted_count = await delete_expired_chat_turns(
+                settings.CHAT_HISTORY_RETENTION_DAYS
+            )
+            logger.info(
+                "Chat history retention cleanup completed deleted=%s",
+                deleted_count,
+            )
+        except Exception as exc:
+            error_code = getattr(exc, "sqlstate", None) or type(exc).__name__
+            logger.warning(
+                "Chat history retention cleanup failed error_code=%s",
+                error_code,
+            )
+        await asyncio.sleep(settings.CHAT_HISTORY_CLEANUP_INTERVAL_SECONDS)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     initialize_adapters()
     # Khởi tạo extension & pool kết nối pgvector khi server khởi động
     await init_vector_db()
     await init_redis()
-    yield
-    # Đóng pool kết nối sạch sẽ khi server tắt
-    await close_telegram_client()
-    await close_zalo_client()
-    await close_db_pool()
-    await close_redis()
+    retention_task = asyncio.create_task(_chat_history_retention_loop())
+    try:
+        yield
+    finally:
+        retention_task.cancel()
+        with suppress(asyncio.CancelledError):
+            await retention_task
+        # Đóng pool kết nối sạch sẽ khi server tắt
+        await close_telegram_client()
+        await close_zalo_client()
+        await close_db_pool()
+        await close_redis()
 
 app = FastAPI(
     title=settings.PROJECT_NAME,

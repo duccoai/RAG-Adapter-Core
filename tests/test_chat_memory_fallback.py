@@ -1,0 +1,121 @@
+import asyncio
+import json
+from unittest.mock import AsyncMock
+
+import pytest
+
+from app.core.config import settings
+from app.services import chat_memory
+
+
+class FakeRedis:
+    def __init__(self):
+        self.items = []
+        self.expiry = None
+        self.deleted_key = None
+        self.eval_calls = 0
+
+    async def lrange(self, _key, _start, _end):
+        return list(self.items)
+
+    async def eval(self, _script, _numkeys, _key, expiry, *items):
+        self.eval_calls += 1
+        if not self.items:
+            self.items.extend(items)
+            self.expiry = int(expiry)
+        return list(self.items)
+
+    async def delete(self, key):
+        self.deleted_key = key
+        self.items.clear()
+        return 1
+
+
+def test_cache_miss_restores_recent_postgres_turns_in_order(monkeypatch):
+    redis = FakeRedis()
+    turns = [(f"q{i}", f"a{i}") for i in range(1, 6)]
+    load_recent = AsyncMock(return_value=turns)
+    monkeypatch.setattr(chat_memory, "get_redis", lambda: redis)
+    monkeypatch.setattr(chat_memory, "load_recent_chat_turns", load_recent)
+    user_key = "test-user"
+
+    async def scenario():
+        history = await chat_memory.load_history(user_key)
+        cached_history = await chat_memory.load_history(user_key)
+        return history, cached_history
+
+    history, cached_history = asyncio.run(scenario())
+    expected = [
+        message
+        for question, answer in turns
+        for message in (
+            {"role": "user", "content": question},
+            {"role": "assistant", "content": answer},
+        )
+    ]
+
+    assert history == expected
+    assert cached_history == expected
+    assert [json.loads(item) for item in redis.items] == expected
+    assert redis.expiry == settings.REDIS_MEMORY_TTL_SECONDS
+    load_recent.assert_awaited_once_with(
+        user_key,
+        limit=settings.REDIS_MEMORY_MAX_TURNS,
+        within_seconds=settings.REDIS_MEMORY_TTL_SECONDS,
+    )
+
+
+@pytest.mark.parametrize("failure_source", ["redis", "postgres"])
+def test_reset_raises_if_either_store_delete_fails(monkeypatch, failure_source):
+    redis = FakeRedis()
+    redis_delete = AsyncMock(
+        side_effect=RuntimeError("redis delete failed")
+        if failure_source == "redis"
+        else None
+    )
+    redis.delete = redis_delete
+    postgres_delete = AsyncMock(
+        side_effect=RuntimeError("postgres delete failed")
+        if failure_source == "postgres"
+        else None
+    )
+    monkeypatch.setattr(chat_memory, "get_redis", lambda: redis)
+    monkeypatch.setattr(chat_memory, "delete_chat_turns", postgres_delete)
+
+    with pytest.raises(RuntimeError):
+        asyncio.run(chat_memory.clear_history("test-user"))
+
+    redis_delete.assert_awaited_once_with(chat_memory._memory_key("test-user"))
+    postgres_delete.assert_awaited_once_with("test-user")
+
+
+def test_reset_clears_both_stores_and_history_is_not_restored(monkeypatch):
+    redis = FakeRedis()
+    redis.items = [
+        json.dumps({"role": "user", "content": "old question"}),
+        json.dumps({"role": "assistant", "content": "old answer"}),
+    ]
+    database_turns = [("old question", "old answer")]
+
+    async def delete_turns(_user_key):
+        database_turns.clear()
+
+    load_recent = AsyncMock(side_effect=lambda *_args, **_kwargs: list(database_turns))
+    monkeypatch.setattr(chat_memory, "get_redis", lambda: redis)
+    monkeypatch.setattr(chat_memory, "delete_chat_turns", delete_turns)
+    monkeypatch.setattr(chat_memory, "load_recent_chat_turns", load_recent)
+
+    async def scenario():
+        await chat_memory.clear_history("test-user")
+        return await chat_memory.load_history("test-user")
+
+    assert asyncio.run(scenario()) == []
+    assert redis.items == []
+    assert redis.deleted_key == chat_memory._memory_key("test-user")
+    assert database_turns == []
+    assert redis.eval_calls == 0
+    load_recent.assert_awaited_once_with(
+        "test-user",
+        limit=settings.REDIS_MEMORY_MAX_TURNS,
+        within_seconds=settings.REDIS_MEMORY_TTL_SECONDS,
+    )

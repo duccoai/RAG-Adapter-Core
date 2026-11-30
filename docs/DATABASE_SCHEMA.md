@@ -20,11 +20,12 @@ Không có ORM model nào được định nghĩa. `app/models/chat_history.py` 
 
 ## 2. Danh sách bảng
 
-Hệ thống chỉ có **một bảng** duy nhất:
+Các bảng được quản lý hiện nay:
 
 | Bảng | Mục đích | Khởi tạo bởi |
 |---|---|---|
 | `medical_documents` | Chunk tài liệu y khoa, metadata và vector embedding | `init_vector_db()` |
+| `chat_turns` | Lưu lượt hội thoại và chống ghi trùng theo người dùng/yêu cầu | `migrations/001_chat_history.sql` |
 
 Các bảng `users`, `chat_sessions`, `chat_history` **không tồn tại** trong code.
 
@@ -152,12 +153,14 @@ Trong luồng nạp, `delete_existing_source` chạy trước khi embedding. N�
 | Vector store (semantic search) | `medical_documents` + HNSW | Đang dùng |
 | Lưu metadata và nguồn trích dẫn | Cột `metadata` JSONB | Đang dùng |
 | Cache câu hỏi và câu trả lời | Redis | Chưa dùng |
-| Lưu lịch sử hội thoại | Không có | Chưa triển khai |
+| Lưu lịch sử hội thoại | `chat_turns` | Bảng PostgreSQL, tạo bằng migration |
 
 ---
 
 ## 10. Quản lý schema và migration
 
-- Không có công cụ migration (Alembic hoặc tương đương). Không có thư mục migration.
+- Migration SQL nằm trong `migrations/` và chạy qua `python -m scripts.migrate`.
+- `chat_turns` được tạo bởi `migrations/001_chat_history.sql`; ràng buộc UNIQUE trên `(user_key, request_id)` bảo đảm mỗi yêu cầu chỉ ghi một lượt cho từng người dùng.
+- Ứng dụng định kỳ xóa `chat_turns` cũ hơn `CHAT_HISTORY_RETENTION_DAYS` (mặc định 30 ngày).
 - Schema được tạo bằng `CREATE ... IF NOT EXISTS` trong `init_vector_db()`. Hàm này được gọi từ `scripts/ingest_pdfs.py` và `tests/test_phase5_vectorstore.py`, không được gọi khi app khởi động.
 - Các thay đổi không tương thích ngược (ví dụ đổi `EMBEDDING_DIMENSIONS`) không được tự động áp dụng. Cần xóa hoặc tạo lại bảng thủ công.
