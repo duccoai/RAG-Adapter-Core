@@ -5,9 +5,11 @@ class Settings(BaseSettings):
     PROJECT_NAME: str = 'Medical RAG Bot'
     VERSION: str = '1.0.0'
     ENVIRONMENT: str = 'development'
+    CORS_ORIGINS: list[str] = Field(default_factory=list, description="Allowed browser origins")
     
     # API Keys
     GEMINI_API_KEY: SecretStr = Field(..., description="API Key Google AI Studio cho Gemini (định dạng AQ.)")
+    CHAT_API_KEY: SecretStr | None = Field(default=None, description="API key for authenticating chat API requests")
     EMBEDDING_MODEL: str = "gemini-embedding-001"
     EMBEDDING_DIMENSIONS: int = 768        # Chuẩn Matryoshka tối ưu HNSW (< 2000d)
     EMBEDDING_BATCH_SIZE: int = 64         # Số chunks tối đa mỗi request API (50-100 để tránh 429)

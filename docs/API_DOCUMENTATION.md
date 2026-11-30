@@ -13,7 +13,7 @@
 | Tiền tố API | `/api/v1` |
 | Định dạng | JSON (`application/json`) |
 | Tài liệu tương tác | `/docs` (Swagger UI), `/redoc` (do FastAPI sinh) |
-| CORS | `allow_origins=["*"]`, `allow_methods=["*"]`, `allow_headers=["*"]`, `allow_credentials=True` |
+| CORS | `allow_origins=settings.CORS_ORIGINS`, `allow_methods=["*"]`, `allow_headers=["*"]`, `allow_credentials=True` |
 | Header phản hồi | `X-Process-Time-Ms`: thời gian xử lý tính theo mili giây, thêm cho mọi response |
 
 ---
@@ -22,10 +22,11 @@
 
 | Hạng mục | Trạng thái |
 |---|---|
-| Cơ chế | **Chưa có** |
-| Bằng chứng | `app/core/security.py` trống; endpoint không khai báo dependency nào |
-| Hệ quả | Mọi client có thể gọi `POST /api/v1/chat` mà không cần token hay API key |
-| `user_id` | Client tự khai báo trong body, không được xác minh, và không được dùng trong xử lý |
+| Cơ chế | API key qua header `X-API-Key`, cấu hình bằng `CHAT_API_KEY` |
+| Phạm vi | `POST /api/v1/chat` và `POST /api/v1/chat/memory/reset` |
+| Thiếu hoặc sai khóa | `401`; nếu `CHAT_API_KEY` chưa cấu hình hoặc rỗng, endpoint trả `503` |
+| Ngoại lệ | `/health` và các webhook không dùng API key này |
+| `user_id` | Client tự khai báo, không xác minh danh tính; lịch sử HTTP dùng khóa `http:<user_id>` |
 
 Không có endpoint đăng ký, đăng nhập hay quản lý người dùng.
 
@@ -36,7 +37,8 @@ Không có endpoint đăng ký, đăng nhập hay quản lý người dùng.
 | # | Method | URL | Tags | Mô tả | Xác thực | Trạng thái |
 |---|---|---|---|---|---|---|
 | 1 | `GET` | `/health` | System | Kiểm tra server còn hoạt động | Không | Hoàn thiện |
-| 2 | `POST` | `/api/v1/chat` | Chat | Hỏi đáp tư vấn y tế qua RAG | Không | Hoàn thiện |
+| 2 | `POST` | `/api/v1/chat` | Chat | Hỏi đáp tư vấn y tế qua RAG | `X-API-Key` | Hoàn thiện |
+| 3 | `POST` | `/api/v1/chat/memory/reset` | Chat | Xóa lịch sử hội thoại của `user_id` | `X-API-Key` | Hoàn thiện |
 
 ### 3.1. `GET /health`
 
@@ -51,11 +53,13 @@ Không có endpoint đăng ký, đăng nhập hay quản lý người dùng.
 
 Handler: `chat_with_bot` trong `api/v1/chat.py`. Router có prefix `/chat`, gắn vào `/api/v1` qua `api_router`.
 
+Gửi API key trong header `X-API-Key`. `user_id` được dùng làm khóa lịch sử `http:<user_id>`, tách biệt với lịch sử của các channel.
+
 #### Request body: `ChatRequest`
 
 | Trường | Kiểu | Bắt buộc | Ràng buộc | Mô tả |
 |---|---|---|---|---|
-| `user_id` | `string` | Có | `min_length=1` | Mã định danh người dùng, không được xác minh |
+| `user_id` | `string` | Có | `min_length=1` | Mã do client cung cấp, không dùng để xác minh danh tính |
 | `message` | `string` | Có | `min_length=2`, `max_length=1000` | Câu hỏi tư vấn |
 | `category` | `string \| null` | Không | Không có ràng buộc | Lọc theo `metadata->>'category'`. Giá trị không tồn tại trả về danh sách rỗng |
 
@@ -93,6 +97,8 @@ Handler: `chat_with_bot` trong `api/v1/chat.py`. Router có prefix `/chat`, gắ
 
 | Tình huống | HTTP | Đặc điểm |
 |---|---|---|
+| Thiếu hoặc sai API key | `401` | `detail` là `API key không hợp lệ.` |
+| `CHAT_API_KEY` chưa cấu hình hoặc rỗng | `503` | `detail` là `API chưa cấu hình khóa.` |
 | Câu hỏi chứa từ khóa cấp cứu | `200` | `urgency_flag=true`, `reply` là cảnh báo gọi 115, không gọi DB hay LLM |
 | Không có tài liệu đạt ngưỡng 0.5 | `200` | `reply` là câu từ chối lịch sự, `sources=[]`, không gọi LLM |
 | Có tài liệu, LLM trả lời thành công | `200` | Nội dung do LLM sinh theo `MedicalResponseSchema` |
@@ -117,7 +123,19 @@ POST /api/v1/chat
               └─ _call_gemini            (lặp qua LLM_MODELS)
 ```
 
-Tham số truyền từ endpoint: `top_k=3`, `similarity_threshold=0.5`, `category_filter=payload.category`. `payload.user_id` không được truyền xuống service.
+Tham số truyền từ endpoint: `top_k=3`, `similarity_threshold=0.5`, `category_filter=payload.category`; `user_id` được truyền dưới dạng `http:<payload.user_id>`.
+
+### 3.3. `POST /api/v1/chat/memory/reset`
+
+Yêu cầu cùng header `X-API-Key` như endpoint chat. Request body:
+
+```json
+{
+  "user_id": "telegram:1"
+}
+```
+
+Endpoint chỉ xóa lịch sử HTTP có khóa `http:telegram:1`; lịch sử channel `telegram:1` không bị ảnh hưởng. Khi thành công, trả về `{"success": true}`.
 
 ---
 
@@ -150,7 +168,7 @@ Lỗi validation của FastAPI (422) có format riêng: `{"detail": [ ... ]}`.
 
 | Hạng mục | Mô tả |
 |---|---|
-| Không có lịch sử hội thoại | Mỗi request độc lập, không có session |
+| Lịch sử hội thoại | Lưu theo `user_id` trong Redis; HTTP dùng namespace `http:` để không trùng lịch sử channel |
 | Không có rate limit | Không có cơ chế giới hạn số request theo `user_id` hay IP |
 | Không có endpoint Zalo | `api/v1/router.py` chỉ có comment, xem [PROJECT_STATUS.md](./PROJECT_STATUS.md) |
 | `sources` do LLM tạo | Không được đối chiếu với metadata của chunk đã truy xuất, xem [TECHNICAL_DEBT.md](./TECHNICAL_DEBT.md) mục D-10 |
