@@ -210,6 +210,7 @@ Chỉ liệt kê tên biến. Giá trị thật không được ghi vào README 
 | `INBOUND_QUEUE_RETRY_DELAY_SECONDS` | Không | Ngưỡng idle trước khi reclaim message pending (mặc định 180 giây) |
 | `INBOUND_MESSAGE_TIMEOUT_SECONDS` | Không | Timeout tổng cho xử lý một message trong worker (mặc định 120 giây) |
 | `INBOUND_QUEUE_MAX_ATTEMPTS` | Không | Số lần lỗi tối đa trước khi chuyển message vào dead-letter stream (mặc định 3) |
+| `INBOUND_STREAM_MAXLEN` | Không | Giới hạn xấp xỉ số entry trong inbound Stream, dùng `XADD MAXLEN ~` (mặc định 10000) |
 | `TELEGRAM_ENABLED` | Không | Bật kênh Telegram, mặc định `false` |
 | `TELEGRAM_BOT_TOKEN` | Khi bật Telegram | Token từ BotFather |
 | `TELEGRAM_WEBHOOK_SECRET` | Khi bật Telegram | Chuỗi 1-256 ký tự `[A-Za-z0-9_-]`, khớp với `secret_token` khi đăng ký webhook |
