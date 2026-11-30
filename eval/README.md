@@ -10,3 +10,21 @@ To validate the files with Python:
 ```powershell
 python -c "import json,pathlib; files=[pathlib.Path('eval/dev.jsonl'),pathlib.Path('eval/test.jsonl')]; [json.loads(line) for f in files for line in f.read_text(encoding='utf-8').splitlines()]"
 ```
+
+Run retrieval evaluation from the repository root with the local `.env` configured,
+PostgreSQL/pgvector running on `localhost`, and the Gemini embedding API available:
+
+```powershell
+python scripts/evaluate.py --split dev --threshold 0.5
+python scripts/evaluate.py --split test --threshold 0.5
+```
+
+The script defaults to the hold-out `test` split and calls
+`retrieve_medical_contexts` with `top_k=3`. Hit@3 and MRR are calculated over
+answerable questions, with a retrieved chunk relevant when one of its `headers`
+matches an `expected_sections` title. Correct-refusal rate is the share of
+out-of-scope questions returning no contexts; false-refusal rate is the share
+of answerable questions returning no contexts. Latency covers query embedding
+and PostgreSQL retrieval, not LLM answer generation. `--threshold` accepts
+cosine-similarity values from -1 to 1 and defaults to the production threshold
+of 0.5.

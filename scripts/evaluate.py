@@ -1,0 +1,271 @@
+import argparse
+import asyncio
+import json
+import math
+import os
+import subprocess
+import sys
+import time
+import unicodedata
+from collections.abc import Awaitable, Callable, Sequence
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+TOP_K = 3
+RetrieveFunction = Callable[..., Awaitable[list[dict[str, Any]]]]
+
+
+def load_dataset(path: Path) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    with path.open(encoding="utf-8") as dataset_file:
+        for line_number, line in enumerate(dataset_file, start=1):
+            if not line.strip():
+                continue
+            try:
+                row = json.loads(line)
+            except json.JSONDecodeError as exc:
+                raise ValueError(f"{path}:{line_number}: JSON không hợp lệ: {exc}") from exc
+
+            if not isinstance(row, dict):
+                raise ValueError(f"{path}:{line_number}: mỗi dòng phải là một object JSON.")
+            if not isinstance(row.get("question"), str) or not row["question"].strip():
+                raise ValueError(f"{path}:{line_number}: thiếu câu hỏi hợp lệ.")
+            if not isinstance(row.get("answerable"), bool):
+                raise ValueError(f"{path}:{line_number}: 'answerable' phải là boolean.")
+            sections = row.get("expected_sections")
+            if (
+                not isinstance(sections, list)
+                or any(not isinstance(section, str) or not section.strip() for section in sections)
+            ):
+                raise ValueError(
+                    f"{path}:{line_number}: 'expected_sections' phải là danh sách tên mục."
+                )
+            if row["answerable"] != bool(sections):
+                raise ValueError(
+                    f"{path}:{line_number}: câu trả lời được phải có mục kỳ vọng; "
+                    "câu ngoài phạm vi phải có danh sách mục rỗng."
+                )
+            rows.append(row)
+
+    if not rows:
+        raise ValueError(f"Tập dữ liệu rỗng: {path}")
+    if not any(row["answerable"] for row in rows):
+        raise ValueError(f"Tập dữ liệu không có câu hỏi trả lời được: {path}")
+    if not any(not row["answerable"] for row in rows):
+        raise ValueError(f"Tập dữ liệu không có câu hỏi ngoài phạm vi: {path}")
+    return rows
+
+
+def _normalize_section(value: str) -> str:
+    return " ".join(unicodedata.normalize("NFC", value).casefold().split())
+
+
+def _matches_expected_section(
+    match: dict[str, Any],
+    expected_sections: Sequence[str],
+) -> bool:
+    metadata = match.get("metadata", {})
+    headers = metadata.get("headers", {}) if isinstance(metadata, dict) else {}
+    if isinstance(headers, dict):
+        retrieved_sections = [value for value in headers.values() if isinstance(value, str)]
+    elif isinstance(headers, list):
+        retrieved_sections = [value for value in headers if isinstance(value, str)]
+    else:
+        retrieved_sections = []
+
+    retrieved_names = {_normalize_section(section) for section in retrieved_sections}
+    return any(_normalize_section(section) in retrieved_names for section in expected_sections)
+
+
+async def evaluate_questions(
+    rows: Sequence[dict[str, Any]],
+    retrieve: RetrieveFunction,
+    threshold: float,
+) -> list[dict[str, Any]]:
+    results: list[dict[str, Any]] = []
+    for row in rows:
+        started = time.perf_counter()
+        matches = await retrieve(
+            query=row["question"],
+            top_k=TOP_K,
+            similarity_threshold=threshold,
+        )
+        latency_ms = (time.perf_counter() - started) * 1000
+        relevant_ranks = [
+            rank
+            for rank, match in enumerate(matches[:TOP_K], start=1)
+            if _matches_expected_section(match, row["expected_sections"])
+        ]
+        results.append(
+            {
+                "answerable": row["answerable"],
+                "has_context": bool(matches),
+                "first_relevant_rank": min(relevant_ranks, default=None),
+                "latency_ms": latency_ms,
+            }
+        )
+    return results
+
+
+def _percentile(values: Sequence[float], percentile: float) -> float:
+    if not values:
+        raise ValueError("Không thể tính percentile trên danh sách rỗng.")
+    ordered = sorted(values)
+    position = (len(ordered) - 1) * percentile
+    lower = math.floor(position)
+    upper = math.ceil(position)
+    if lower == upper:
+        return ordered[lower]
+    fraction = position - lower
+    return ordered[lower] + (ordered[upper] - ordered[lower]) * fraction
+
+
+def summarize_results(results: Sequence[dict[str, Any]]) -> dict[str, float | int]:
+    if not results:
+        raise ValueError("Không có kết quả để tổng hợp.")
+
+    answerable = [result for result in results if result["answerable"]]
+    out_of_scope = [result for result in results if not result["answerable"]]
+    hits = [result for result in answerable if result["first_relevant_rank"] is not None]
+    reciprocal_ranks = [
+        1 / result["first_relevant_rank"]
+        if result["first_relevant_rank"] is not None
+        else 0.0
+        for result in answerable
+    ]
+    correct_refusals = sum(not result["has_context"] for result in out_of_scope)
+    false_refusals = sum(not result["has_context"] for result in answerable)
+    latencies = [result["latency_ms"] for result in results]
+
+    return {
+        "question_count": len(results),
+        "answerable_count": len(answerable),
+        "out_of_scope_count": len(out_of_scope),
+        "hit_at_3": len(hits) / len(answerable),
+        "mrr": sum(reciprocal_ranks) / len(answerable),
+        "correct_refusal_rate": correct_refusals / len(out_of_scope),
+        "correct_refusals": correct_refusals,
+        "false_refusal_rate": false_refusals / len(answerable),
+        "false_refusals": false_refusals,
+        "p50_ms": _percentile(latencies, 0.50),
+        "p95_ms": _percentile(latencies, 0.95),
+    }
+
+
+def _git_commit() -> str:
+    return subprocess.run(
+        ["git", "rev-parse", "--short", "HEAD"],
+        cwd=PROJECT_ROOT,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+
+
+def _print_report(
+    summary: dict[str, float | int],
+    *,
+    split: str,
+    threshold: float,
+    embedding_model: str,
+    commit: str,
+    run_at: datetime,
+) -> None:
+    answerable_count = int(summary["answerable_count"])
+    out_of_scope_count = int(summary["out_of_scope_count"])
+    rows = [
+        ("Ngày chạy", run_at.astimezone().isoformat(timespec="seconds")),
+        ("Mã commit", commit),
+        ("Model embedding", embedding_model),
+        ("Tập dữ liệu", f"eval/{split}.jsonl"),
+        ("Ngưỡng similarity", f"{threshold:.3f}"),
+        ("Số câu hỏi", str(summary["question_count"])),
+        (
+            "Hit@3 (câu trả lời được)",
+            f"{float(summary['hit_at_3']):.1%}",
+        ),
+        ("MRR (câu trả lời được)", f"{float(summary['mrr']):.4f}"),
+        (
+            "Từ chối đúng (trên ngoài phạm vi)",
+            f"{float(summary['correct_refusal_rate']):.1%} "
+            f"({summary['correct_refusals']}/{out_of_scope_count})",
+        ),
+        (
+            "Từ chối nhầm (trên câu trả lời được)",
+            f"{float(summary['false_refusal_rate']):.1%} "
+            f"({summary['false_refusals']}/{answerable_count})",
+        ),
+        ("Độ trễ p50", f"{float(summary['p50_ms']):.1f} ms"),
+        ("Độ trễ p95", f"{float(summary['p95_ms']):.1f} ms"),
+    ]
+    label_width = max(len(label) for label, _ in rows)
+    value_width = max(len(value) for _, value in rows)
+    border = f"+-{'-' * label_width}-+-{'-' * value_width}-+"
+    print(border)
+    print(f"| {'Chỉ số':<{label_width}} | {'Giá trị':<{value_width}} |")
+    print(border)
+    for label, value in rows:
+        print(f"| {label:<{label_width}} | {value:<{value_width}} |")
+    print(border)
+
+
+async def _run_local_evaluation(
+    rows: Sequence[dict[str, Any]],
+    threshold: float,
+) -> tuple[list[dict[str, Any]], str]:
+    os.environ["POSTGRES_SERVER"] = "localhost"
+    if str(PROJECT_ROOT) not in sys.path:
+        sys.path.insert(0, str(PROJECT_ROOT))
+
+    from app.core.config import settings
+    from app.db.pgvector_store import close_db_pool
+    from app.services.rag_engine import retrieve_medical_contexts
+
+    settings.POSTGRES_SERVER = "localhost"
+    try:
+        results = await evaluate_questions(rows, retrieve_medical_contexts, threshold)
+    finally:
+        await close_db_pool()
+    return results, settings.EMBEDDING_MODEL
+
+
+def main() -> None:
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
+    parser = argparse.ArgumentParser(
+        description="Đánh giá truy xuất y tế bằng PostgreSQL/pgvector trên localhost."
+    )
+    parser.add_argument(
+        "--split",
+        choices=("dev", "test"),
+        default="test",
+        help="Chọn dev để tuning; test là hold-out và chỉ nên chạy đánh giá cuối.",
+    )
+    parser.add_argument(
+        "--threshold",
+        type=float,
+        default=0.5,
+        help="Ngưỡng similarity truyền vào retrieve_medical_contexts (mặc định: 0.5).",
+    )
+    args = parser.parse_args()
+    if not math.isfinite(args.threshold) or not -1 <= args.threshold <= 1:
+        parser.error("--threshold phải là số hữu hạn trong khoảng -1 đến 1.")
+
+    dataset_path = PROJECT_ROOT / "eval" / f"{args.split}.jsonl"
+    dataset = load_dataset(dataset_path)
+    results, embedding_model = asyncio.run(_run_local_evaluation(dataset, args.threshold))
+    _print_report(
+        summarize_results(results),
+        split=args.split,
+        threshold=args.threshold,
+        embedding_model=embedding_model,
+        commit=_git_commit(),
+        run_at=datetime.now().astimezone(),
+    )
+
+
+if __name__ == "__main__":
+    main()
