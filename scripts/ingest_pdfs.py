@@ -1,3 +1,4 @@
+import argparse
 import asyncio
 import logging
 import sys
@@ -6,6 +7,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+from app.core.config import settings
 from app.db.pgvector_store import (
     close_db_pool,
     init_vector_db,
@@ -42,12 +48,21 @@ def normalize_vietnamese_pdf_artifacts(text: str) -> str:
     return text.replace("ƣ", "ư").replace("Ƣ", "Ư")
 
 
-async def _ingest_one_file(pdf_path: Path, default_category: str) -> FileIngestResult:
+async def _ingest_one_file(
+    pdf_path: Path,
+    default_category: str,
+    chunk_size: int,
+    chunk_overlap: int,
+) -> FileIngestResult:
     """Nạp một file PDF. Lỗi được ném ra ngoài để vòng lặp chính ghi nhận và chạy tiếp file kế tiếp."""
     file_start = time.perf_counter()
     print(f"📄 Đang đọc & phân tách cấu trúc: {pdf_path.name}")
 
-    chunks = extract_and_chunk_pdf(pdf_path)
+    chunks = extract_and_chunk_pdf(
+        pdf_path,
+        chunk_size=chunk_size,
+        chunk_overlap=chunk_overlap,
+    )
     if not chunks:
         print(f"   ⚠️ Không có chunk hợp lệ trong {pdf_path.name}, bỏ qua.\n")
         return FileIngestResult(name=pdf_path.name, status="skipped")
@@ -108,7 +123,11 @@ def _print_report(results: list[FileIngestResult], total_time: float) -> None:
     print("=" * 65)
 
 
-async def run_ingestion_pipeline(default_category: str = "tu_van_nha_thuoc") -> list[FileIngestResult]:
+async def run_ingestion_pipeline(
+    default_category: str = "tu_van_nha_thuoc",
+    chunk_size: int = 600,
+    chunk_overlap: int = 100,
+) -> list[FileIngestResult]:
     if not RAW_PDF_DIR.exists():
         print(f"❌ Không tìm thấy thư mục: {RAW_PDF_DIR.resolve()}")
         return []
@@ -128,7 +147,12 @@ async def run_ingestion_pipeline(default_category: str = "tu_van_nha_thuoc") -> 
         for pdf_path in pdf_files:
             # Lỗi của một file chỉ ghi nhận trạng thái thất bại, không dừng các file còn lại
             try:
-                result = await _ingest_one_file(pdf_path, default_category)
+                result = await _ingest_one_file(
+                    pdf_path,
+                    default_category,
+                    chunk_size,
+                    chunk_overlap,
+                )
             except Exception as exc:
                 logger.exception("Nạp file %s thất bại", pdf_path.name)
                 print(f"   ❌ Lỗi khi nạp {pdf_path.name}: {exc}. Chuyển sang file kế tiếp.\n")
@@ -164,8 +188,31 @@ async def run_ingestion_pipeline(default_category: str = "tu_van_nha_thuoc") -> 
 
 
 if __name__ == "__main__":
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
+    if hasattr(sys.stderr, "reconfigure"):
+        sys.stderr.reconfigure(encoding="utf-8")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
-    run_results = asyncio.run(run_ingestion_pipeline())
+    parser = argparse.ArgumentParser(description="Nạp PDF vào PostgreSQL/pgvector.")
+    parser.add_argument("--database", help="Tên database PostgreSQL cần nạp.")
+    parser.add_argument("--chunk-size", type=int, default=600)
+    parser.add_argument("--chunk-overlap", type=int, default=100)
+    args = parser.parse_args()
+    if args.chunk_size <= 0:
+        parser.error("--chunk-size phải lớn hơn 0.")
+    if args.chunk_overlap < 0 or args.chunk_overlap >= args.chunk_size:
+        parser.error("--chunk-overlap phải từ 0 đến nhỏ hơn --chunk-size.")
+    if args.database:
+        if args.database.casefold() == settings.POSTGRES_DB.casefold():
+            parser.error("--database phải khác database mặc định để tránh ghi đè DB chính.")
+        settings.POSTGRES_SERVER = "localhost"
+        settings.POSTGRES_DB = args.database
+    run_results = asyncio.run(
+        run_ingestion_pipeline(
+            chunk_size=args.chunk_size,
+            chunk_overlap=args.chunk_overlap,
+        )
+    )
     # Trả mã thoát khác 0 nếu có file thất bại để CI/cron phát hiện được
     if any(r.status == "failed" for r in run_results):
         sys.exit(1)

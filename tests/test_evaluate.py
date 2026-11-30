@@ -82,6 +82,7 @@ def test_report_includes_run_metadata_and_threshold(capsys):
     _print_report(
         summary,
         split="test",
+        database="medical_eval",
         threshold=0.42,
         embedding_model="embedding-model",
         commit="abc1234",
@@ -92,5 +93,6 @@ def test_report_includes_run_metadata_and_threshold(capsys):
     assert "2026-" in output
     assert "abc1234" in output
     assert "embedding-model" in output
+    assert "medical_eval" in output
     assert "0.420" in output
     assert "Độ trễ p95" in output

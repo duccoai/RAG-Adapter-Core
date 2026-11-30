@@ -28,3 +28,14 @@ of answerable questions returning no contexts. Latency covers query embedding
 and PostgreSQL retrieval, not LLM answer generation. `--threshold` accepts
 cosine-similarity values from -1 to 1 and defaults to the production threshold
 of 0.5.
+
+For chunk-size experiments, create a separate local PostgreSQL database first,
+then select it explicitly for both ingestion and evaluation:
+
+```powershell
+python scripts/ingest_pdfs.py --database medical_eval --chunk-size 400 --chunk-overlap 100
+python scripts/evaluate.py --split dev --database medical_eval --threshold 0.5
+```
+
+Ingestion defaults remain 600/100. Supplying `--database` to the ingestion
+script forces the connection host to `localhost`.

@@ -169,6 +169,7 @@ def _print_report(
     summary: dict[str, float | int],
     *,
     split: str,
+    database: str,
     threshold: float,
     embedding_model: str,
     commit: str,
@@ -180,6 +181,7 @@ def _print_report(
         ("Ngày chạy", run_at.astimezone().isoformat(timespec="seconds")),
         ("Mã commit", commit),
         ("Model embedding", embedding_model),
+        ("PostgreSQL database", database),
         ("Tập dữ liệu", f"eval/{split}.jsonl"),
         ("Ngưỡng similarity", f"{threshold:.3f}"),
         ("Số câu hỏi", str(summary["question_count"])),
@@ -215,8 +217,11 @@ def _print_report(
 async def _run_local_evaluation(
     rows: Sequence[dict[str, Any]],
     threshold: float,
-) -> tuple[list[dict[str, Any]], str]:
+    database: str | None,
+) -> tuple[list[dict[str, Any]], str, str]:
     os.environ["POSTGRES_SERVER"] = "localhost"
+    if database:
+        os.environ["POSTGRES_DB"] = database
     if str(PROJECT_ROOT) not in sys.path:
         sys.path.insert(0, str(PROJECT_ROOT))
 
@@ -225,16 +230,20 @@ async def _run_local_evaluation(
     from app.services.rag_engine import retrieve_medical_contexts
 
     settings.POSTGRES_SERVER = "localhost"
+    if database:
+        settings.POSTGRES_DB = database
     try:
         results = await evaluate_questions(rows, retrieve_medical_contexts, threshold)
     finally:
         await close_db_pool()
-    return results, settings.EMBEDDING_MODEL
+    return results, settings.EMBEDDING_MODEL, settings.POSTGRES_DB
 
 
 def main() -> None:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
+    if hasattr(sys.stderr, "reconfigure"):
+        sys.stderr.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(
         description="Đánh giá truy xuất y tế bằng PostgreSQL/pgvector trên localhost."
     )
@@ -250,16 +259,23 @@ def main() -> None:
         default=0.5,
         help="Ngưỡng similarity truyền vào retrieve_medical_contexts (mặc định: 0.5).",
     )
+    parser.add_argument(
+        "--database",
+        help="Tên PostgreSQL database trên localhost (mặc định lấy từ cấu hình .env).",
+    )
     args = parser.parse_args()
     if not math.isfinite(args.threshold) or not -1 <= args.threshold <= 1:
         parser.error("--threshold phải là số hữu hạn trong khoảng -1 đến 1.")
 
     dataset_path = PROJECT_ROOT / "eval" / f"{args.split}.jsonl"
     dataset = load_dataset(dataset_path)
-    results, embedding_model = asyncio.run(_run_local_evaluation(dataset, args.threshold))
+    results, embedding_model, database = asyncio.run(
+        _run_local_evaluation(dataset, args.threshold, args.database)
+    )
     _print_report(
         summarize_results(results),
         split=args.split,
+        database=database,
         threshold=args.threshold,
         embedding_model=embedding_model,
         commit=_git_commit(),

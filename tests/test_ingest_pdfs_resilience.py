@@ -1,11 +1,11 @@
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 
 from scripts import ingest_pdfs
 
 
-def _fake_chunks(path):
+def _fake_chunks(path, *, chunk_size=600, chunk_overlap=100):
     return [
         {
             "content": f"Nội dung của {path.name}",
@@ -22,7 +22,8 @@ async def test_failed_file_does_not_stop_remaining_files(tmp_path, monkeypatch):
     monkeypatch.setattr(ingest_pdfs, "RAW_PDF_DIR", tmp_path)
     monkeypatch.setattr(ingest_pdfs, "init_vector_db", AsyncMock())
     monkeypatch.setattr(ingest_pdfs, "close_db_pool", AsyncMock())
-    monkeypatch.setattr(ingest_pdfs, "extract_and_chunk_pdf", _fake_chunks)
+    extract_mock = Mock(side_effect=_fake_chunks)
+    monkeypatch.setattr(ingest_pdfs, "extract_and_chunk_pdf", extract_mock)
 
     async def fake_replace(source, chunks):
         if source == "b.pdf":
@@ -33,13 +34,17 @@ async def test_failed_file_does_not_stop_remaining_files(tmp_path, monkeypatch):
     monkeypatch.setattr(ingest_pdfs, "replace_document_source", replace_mock)
     monkeypatch.setattr(ingest_pdfs, "retrieve_medical_contexts", AsyncMock(return_value=[]))
 
-    results = await ingest_pdfs.run_ingestion_pipeline()
+    results = await ingest_pdfs.run_ingestion_pipeline(chunk_size=400, chunk_overlap=50)
 
     assert [r.name for r in results] == ["a.pdf", "b.pdf", "c.pdf"]
     assert [r.status for r in results] == ["success", "failed", "success"]
     assert results[1].error == "embedding timeout"
     assert results[0].inserted == 1 and results[2].inserted == 1
     assert replace_mock.await_count == 3
+    assert all(
+        call.kwargs == {"chunk_size": 400, "chunk_overlap": 50}
+        for call in extract_mock.call_args_list
+    )
 
 
 @pytest.mark.asyncio
@@ -49,7 +54,11 @@ async def test_file_without_chunks_is_skipped(tmp_path, monkeypatch):
     monkeypatch.setattr(ingest_pdfs, "RAW_PDF_DIR", tmp_path)
     monkeypatch.setattr(ingest_pdfs, "init_vector_db", AsyncMock())
     monkeypatch.setattr(ingest_pdfs, "close_db_pool", AsyncMock())
-    monkeypatch.setattr(ingest_pdfs, "extract_and_chunk_pdf", lambda path: [])
+    monkeypatch.setattr(
+        ingest_pdfs,
+        "extract_and_chunk_pdf",
+        lambda path, *, chunk_size=600, chunk_overlap=100: [],
+    )
     replace_mock = AsyncMock()
     monkeypatch.setattr(ingest_pdfs, "replace_document_source", replace_mock)
 
