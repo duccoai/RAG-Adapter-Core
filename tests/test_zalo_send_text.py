@@ -95,15 +95,33 @@ def test_http_429_raises_transient(post, tokens):
     with pytest.raises(TransientServiceException):
         asyncio.run(zalo_client.send_text(USER_ID, TEXT))
 
+    post.assert_awaited_once()
     tokens.refresh.assert_not_awaited()
 
 
-def test_http_500_raises_transient(post, tokens):
+def test_http_500_raises_transient(post, tokens, monkeypatch):
     post.return_value = _response(500, raw=b"<html>server error</html>")
+    monkeypatch.setattr(zalo_client.asyncio, "sleep", AsyncMock())
 
     with pytest.raises(TransientServiceException):
         asyncio.run(zalo_client.send_text(USER_ID, TEXT))
 
+    assert post.await_count == 2
+
+
+def test_http_500_retries_and_succeeds(post, tokens, monkeypatch):
+    post.side_effect = [
+        _response(500, raw=b"<html>server error</html>"),
+        _response(200, {"error": 0}),
+    ]
+    sleep = AsyncMock()
+    monkeypatch.setattr(zalo_client.asyncio, "sleep", sleep)
+    monkeypatch.setattr(zalo_client, "retry_delay", lambda _attempt: 0.25)
+
+    asyncio.run(zalo_client.send_text(USER_ID, TEXT))
+
+    assert post.await_count == 2
+    sleep.assert_awaited_once_with(0.25)
 
 def test_non_json_200_body_is_treated_as_error(post, tokens):
     post.return_value = _response(200, raw=b"not json")
@@ -119,11 +137,36 @@ def test_zalo_business_error_does_not_refresh_token(post, tokens):
         asyncio.run(zalo_client.send_text(USER_ID, TEXT))
 
     assert "-201" in exc.value.message
+    post.assert_awaited_once()
     tokens.refresh.assert_not_awaited()
 
 
-def test_network_error_raises_transient(post, tokens):
+def test_network_error_raises_transient(post, tokens, monkeypatch):
     post.side_effect = httpx.ConnectError("boom")
+    monkeypatch.setattr(zalo_client.asyncio, "sleep", AsyncMock())
 
     with pytest.raises(TransientServiceException):
         asyncio.run(zalo_client.send_text(USER_ID, TEXT))
+
+    assert post.await_count == 2
+
+
+def test_send_timeout_is_not_retryable(post, tokens):
+    post.side_effect = httpx.ReadTimeout("response timed out")
+
+    with pytest.raises(AppBaseException) as exc:
+        asyncio.run(zalo_client.send_text(USER_ID, TEXT))
+
+    assert exc.value.retryable is False
+    post.assert_awaited_once()
+
+
+def test_http_401_is_not_refreshed_or_retried(post, tokens):
+    post.return_value = _response(401, {"error": -216})
+
+    with pytest.raises(AppBaseException) as exc:
+        asyncio.run(zalo_client.send_text(USER_ID, TEXT))
+
+    assert exc.value.retryable is False
+    post.assert_awaited_once()
+    tokens.refresh.assert_not_awaited()

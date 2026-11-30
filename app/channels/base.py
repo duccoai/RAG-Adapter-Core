@@ -25,4 +25,10 @@ class ChannelAdapter(Protocol):
         Tin không có text (ảnh, sticker) vẫn trả InboundMessage với text=None."""
         ...
 
-    async def send_text(self, recipient_id: str, text: str) -> None: ...
+    async def send_text(
+        self,
+        recipient_id: str,
+        text: str,
+        *,
+        deadline: float | None = None,
+    ) -> None: ...

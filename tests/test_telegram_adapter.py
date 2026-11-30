@@ -1,5 +1,6 @@
 import asyncio
 import json
+import time
 from datetime import timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -219,12 +220,94 @@ def _response(status_code: int, body: dict) -> httpx.Response:
 def test_send_message_classifies_429_and_500_as_transient(
     telegram_post,
     status_code,
+    monkeypatch,
 ):
     telegram_post.return_value = _response(status_code, {"ok": False})
+    monkeypatch.setattr(telegram_client.asyncio, "sleep", AsyncMock())
 
     with pytest.raises(TransientServiceException):
         asyncio.run(telegram_client.send_message("5678", "Hello"))
 
+    assert telegram_post.await_count == (1 if status_code == 429 else 2)
+
+
+def test_send_message_waits_exact_telegram_retry_after(telegram_post, monkeypatch):
+    telegram_post.side_effect = [
+        _response(429, {"ok": False, "parameters": {"retry_after": 2}}),
+        _response(200, {"ok": True}),
+    ]
+    sleep = AsyncMock()
+    monkeypatch.setattr(telegram_client.asyncio, "sleep", sleep)
+
+    asyncio.run(telegram_client.send_message("5678", "Hello"))
+
+    sleep.assert_awaited_once_with(2.0)
+    assert telegram_post.await_count == 2
+
+
+def test_send_message_skips_retry_after_that_exceeds_remaining_budget(
+    telegram_post,
+    monkeypatch,
+):
+    telegram_post.return_value = _response(
+        429,
+        {"ok": False, "parameters": {"retry_after": 1}},
+    )
+    sleep = AsyncMock()
+    monkeypatch.setattr(telegram_client.asyncio, "sleep", sleep)
+
+    with pytest.raises(TransientServiceException):
+        asyncio.run(
+            telegram_client.send_message(
+                "5678",
+                "Hello",
+                deadline=time.monotonic() + settings.TELEGRAM_REQUEST_TIMEOUT + 0.5,
+            )
+        )
+
+    telegram_post.assert_awaited_once()
+    sleep.assert_not_awaited()
+
+
+def test_send_message_retries_safe_server_error_with_backoff(
+    telegram_post,
+    monkeypatch,
+):
+    telegram_post.side_effect = [
+        _response(503, {"ok": False}),
+        _response(200, {"ok": True}),
+    ]
+    sleep = AsyncMock()
+    monkeypatch.setattr(telegram_client.asyncio, "sleep", sleep)
+    monkeypatch.setattr(telegram_client, "retry_delay", lambda _attempt: 0.25)
+
+    asyncio.run(telegram_client.send_message("5678", "Hello"))
+
+    sleep.assert_awaited_once_with(0.25)
+    assert telegram_post.await_count == 2
+
+
+def test_send_message_retries_preconnect_error(telegram_post, monkeypatch):
+    telegram_post.side_effect = [
+        httpx.ConnectError("connection refused"),
+        _response(200, {"ok": True}),
+    ]
+    sleep = AsyncMock()
+    monkeypatch.setattr(telegram_client.asyncio, "sleep", sleep)
+
+    asyncio.run(telegram_client.send_message("5678", "Hello"))
+
+    assert telegram_post.await_count == 2
+    sleep.assert_awaited_once()
+
+
+def test_send_message_does_not_retry_timeout(telegram_post):
+    telegram_post.side_effect = httpx.ReadTimeout("response timed out")
+
+    with pytest.raises(AppBaseException) as exc:
+        asyncio.run(telegram_client.send_message("5678", "Hello"))
+
+    assert exc.value.retryable is False
     telegram_post.assert_awaited_once()
 
 
@@ -251,3 +334,4 @@ def test_send_message_classifies_other_api_errors_as_business_errors(telegram_po
 
     assert exc.value.status_code == 503
     assert exc.value.retryable is False
+    telegram_post.assert_awaited_once()

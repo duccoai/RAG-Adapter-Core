@@ -1,8 +1,17 @@
+import asyncio
 import logging
 from typing import Any
 
 import httpx
 
+from app.channels.outbound_retry import (
+    MAX_OUTBOUND_ATTEMPTS,
+    is_preconnect_error,
+    outbound_request_timeout,
+    resolve_outbound_deadline,
+    retry_delay,
+    retry_fits_budget,
+)
 from app.channels.zalo.token_store import get_access_token, refresh_access_token
 from app.core.exceptions import AppBaseException, TransientServiceException
 
@@ -31,7 +40,12 @@ async def close_zalo_client() -> None:
         _http_client = None
 
 
-async def send_text(user_id: str, text: str) -> None:
+async def send_text(
+    user_id: str,
+    text: str,
+    *,
+    deadline: float | None = None,
+) -> None:
     """Gửi một tin văn bản tới người dùng qua OA customer-service message.
 
     Endpoint, header và body theo tài liệu Zalo [XÁC MINH]:
@@ -39,28 +53,112 @@ async def send_text(user_id: str, text: str) -> None:
         header: access_token: <token>
         body:   {"recipient": {"user_id": "<user_id>"}, "message": {"text": "<text>"}}
 
-    Nếu Zalo báo token hết hạn: refresh một lần rồi gửi lại. Lỗi khác: raise TransientServiceException hoặc AppBaseException.
+    Retry lỗi connect và 5xx an toàn tối đa một lần. Timeout không retry vì
+    Zalo có thể đã nhận tin; worker giữ checkpoint và chuyển lỗi sang dead-letter.
     """
-    token = await get_access_token()
-    status, body = await _post_cs_message(user_id, text, token)
+    from app.core.config import settings
 
-    if _is_token_invalid(body):
+    deadline = resolve_outbound_deadline(
+        deadline,
+        settings.INBOUND_MESSAGE_TIMEOUT_SECONDS,
+    )
+    token = await get_access_token()
+    status, body = await _post_with_safe_retries(user_id, text, token, deadline)
+
+    if status == 200 and _is_token_invalid(body):
         logger.info("Token Zalo không hợp lệ khi gửi tin, làm mới rồi gửi lại user_id=%s", user_id)
         token = await refresh_access_token(token)
-        status, body = await _post_cs_message(user_id, text, token)
+        status, body = await _post_with_safe_retries(user_id, text, token, deadline)
 
     _raise_for_zalo_error(status, body, user_id)
 
 
-async def _post_cs_message(user_id: str, text: str, token: str) -> tuple[int, dict[str, Any]]:
+async def _post_with_safe_retries(
+    user_id: str,
+    text: str,
+    token: str,
+    deadline: float,
+) -> tuple[int, dict[str, Any]]:
+    from app.core.config import settings
+
+    request_timeout = settings.ZALO_REQUEST_TIMEOUT
+    for attempt in range(MAX_OUTBOUND_ATTEMPTS):
+        try:
+            status, body = await _post_cs_message(user_id, text, token, deadline)
+        except TransientServiceException:
+            if attempt + 1 == MAX_OUTBOUND_ATTEMPTS:
+                raise
+            delay = retry_delay(attempt)
+            if not retry_fits_budget(delay, deadline, request_timeout):
+                raise
+            await asyncio.sleep(delay)
+            continue
+
+        if 500 <= status < 600 and attempt + 1 < MAX_OUTBOUND_ATTEMPTS:
+            delay = retry_delay(attempt)
+            if not retry_fits_budget(delay, deadline, request_timeout):
+                raise TransientServiceException(
+                    "Không đủ ngân sách để retry gửi tin Zalo."
+                )
+            await asyncio.sleep(delay)
+            continue
+        return status, body
+
+    raise RuntimeError("Zalo retry loop ended without a result.")
+
+
+async def _post_cs_message(
+    user_id: str,
+    text: str,
+    token: str,
+    deadline: float,
+) -> tuple[int, dict[str, Any]]:
     from app.core.config import settings
 
     url = f"{settings.ZALO_API_BASE_URL}{ZALO_CS_MESSAGE_PATH}"
     payload = {"recipient": {"user_id": user_id}, "message": {"text": text}}
+    timeout = outbound_request_timeout(deadline, settings.ZALO_REQUEST_TIMEOUT)
+    if timeout <= 0:
+        raise TransientServiceException("Hết ngân sách thời gian trước khi gửi tin Zalo.")
+
     try:
-        response = await _get_http_client().post(url, headers={"access_token": token}, json=payload)
+        response = await asyncio.wait_for(
+            _get_http_client().post(
+                url,
+                headers={"access_token": token},
+                json=payload,
+                timeout=timeout,
+            ),
+            timeout=timeout,
+        )
+    except asyncio.TimeoutError:
+        logger.warning(
+            "Timeout gửi Zalo user_id=%s; không retry vì trạng thái gửi không xác định",
+            user_id,
+        )
+        raise AppBaseException(
+            "Timeout khi gửi tin Zalo; trạng thái gửi chưa xác định.",
+            status_code=503,
+            retryable=False,
+        ) from None
     except httpx.HTTPError as exc:
-        raise TransientServiceException("Không kết nối được tới Zalo OpenAPI.") from exc
+        if not is_preconnect_error(exc):
+            logger.warning(
+                "Lỗi HTTP không an toàn để retry Zalo user_id=%s error=%s",
+                user_id,
+                type(exc).__name__,
+            )
+            raise AppBaseException(
+                "Lỗi khi gửi tin Zalo; trạng thái gửi chưa xác định.",
+                status_code=503,
+                retryable=False,
+            ) from None
+        logger.warning(
+            "Không thể kết nối Zalo OpenAPI user_id=%s error=%s",
+            user_id,
+            type(exc).__name__,
+        )
+        raise TransientServiceException("Không kết nối được tới Zalo OpenAPI.") from None
 
     try:
         body = response.json()

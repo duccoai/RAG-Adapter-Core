@@ -62,5 +62,11 @@ class TelegramAdapter:
             received_at=datetime.fromtimestamp(message.date, tz=timezone.utc),
         )
 
-    async def send_text(self, recipient_id: str, text: str) -> None:
-        await client.send_message(recipient_id, text)
+    async def send_text(
+        self,
+        recipient_id: str,
+        text: str,
+        *,
+        deadline: float | None = None,
+    ) -> None:
+        await client.send_message(recipient_id, text, deadline=deadline)

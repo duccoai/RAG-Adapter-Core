@@ -26,6 +26,7 @@
 | TD-15 | Cấu hình | pydantic-settings đọc từ `.env` |
 | TD-16 | Nạp tài liệu | Script CLI thay vì worker hay endpoint |
 | TD-17 | Xử lý webhook | Redis Streams + worker độc lập, retry ít nhất một lần |
+| TD-18 | Gửi tin outbound | Retry an toàn có deadline; không retry timeout mơ hồ |
 
 ---
 
@@ -238,5 +239,19 @@
   - Redis AOF và volume lưu queue qua lần khởi động lại container; lỗi enqueue được trả 503 để webhook provider có thể retry.
   - Worker timeout mỗi message sau `INBOUND_MESSAGE_TIMEOUT_SECONDS`; idle reclaim phải lớn hơn timeout xử lý cộng Redis socket timeout.
   - Lỗi retryable được giữ pending và reclaim qua `XAUTOCLAIM`; sau `INBOUND_QUEUE_MAX_ATTEMPTS` lần lỗi hoặc lỗi không retryable, payload được chuyển sang `<stream>:dead` trước khi ACK.
+
+  ---
+
+  ## TD-18. Retry outbound có deadline và bảo vệ chống gửi trùng
+
+  - **Bối cảnh:** Worker gửi câu trả lời theo từng đoạn và lưu checkpoint sau mỗi đoạn đã xác nhận. Retry một request gửi tin bị timeout có thể tạo tin trùng nếu nhà cung cấp đã nhận request nhưng phản hồi bị mất.
+  - **Quyết định:**
+    - Truyền deadline của inbound worker tới adapter; mọi lần chờ và gửi lại phải còn đủ ngân sách cho một request và phần ghi checkpoint.
+    - Telegram 429 chỉ gửi lại sau đúng `parameters.retry_after` khi thời gian chờ cộng timeout request còn vừa deadline.
+    - Lỗi kết nối trước khi thiết lập kết nối và HTTP 5xx có tối đa một lần retry với backoff+jitter nhỏ.
+    - Timeout hoặc lỗi HTTP sau khi bắt đầu gửi được đánh dấu không retryable; worker chuyển payload và checkpoint hiện tại sang `<stream>:dead`.
+    - Zalo 429 tiếp tục được worker xử lý như lỗi tạm thời; lỗi request/cấu hình như 400, 401, 403 và chat không tồn tại không retry.
+  - **Bằng chứng:** `app/channels/outbound_retry.py`, `app/channels/telegram/client.py`, `app/channels/zalo/client.py`, `app/services/inbound_dispatcher.py`, `app/worker.py`.
+  - **Hệ quả:** Timeout có thể khiến một tin không được xác nhận dù nhà cung cấp đã gửi; cố ý không gửi lại tự động để tránh trùng. Checkpoint giữ lại các đoạn trước đó đã gửi thành công.
   - Entry mới dùng field `data`; worker vẫn đọc field `payload` để xử lý message pending được tạo trước khi đổi schema.
   - Kết quả RAG, cờ ghi lịch sử idempotent và số chunk đã gửi được lưu trong Redis để retry tiếp tục từ phần còn thiếu. Vẫn là at-least-once: nếu gửi thành công nhưng worker dừng trước khi lưu tiến độ, chunk đó có thể được gửi lại.

@@ -6,7 +6,7 @@ import httpx2
 import pytest
 from google.genai import errors
 
-from app.core.exceptions import AppBaseException, TransientServiceException
+from app.core.exceptions import NonRetryableError, TransientServiceException
 from app.schemas.medical import MedicalResponseSchema
 from app.services import embedding, rag_engine
 
@@ -29,9 +29,53 @@ def _ok_response() -> MagicMock:
     return response
 
 
+@pytest.fixture
+def instant_retry_sleep(monkeypatch):
+    sleep = AsyncMock()
+    monkeypatch.setattr(rag_engine.asyncio, "sleep", sleep)
+    return sleep
+
+
 @pytest.mark.parametrize("code", [503, 504])
-def test_falls_back_to_next_model_on_overload(code):
+def test_falls_back_to_next_model_on_overload(code, instant_retry_sleep):
+    mock_generate = AsyncMock(
+        side_effect=[_api_error(code), _api_error(code), _ok_response()]
+    )
+    with patch.object(rag_engine.client.aio.models, "generate_content", mock_generate):
+        result = asyncio.run(rag_engine.generate_medical_answer("đau đầu", ["ctx"]))
+
+    assert result.answer.startswith("Nên nghỉ ngơi")
+    models_called = [c.kwargs["model"] for c in mock_generate.call_args_list]
+    assert models_called == [
+        rag_engine.LLM_MODELS[0],
+        rag_engine.LLM_MODELS[0],
+        rag_engine.LLM_MODELS[1],
+    ]
+
+
+def test_raises_when_all_models_overloaded(instant_retry_sleep):
+    mock_generate = AsyncMock(
+        side_effect=[_api_error(503)] * (len(rag_engine.LLM_MODELS) * 2)
+    )
+    with patch.object(rag_engine.client.aio.models, "generate_content", mock_generate):
+        with pytest.raises(TransientServiceException):
+            asyncio.run(rag_engine.generate_medical_answer("đau đầu", ["ctx"]))
+
+    assert mock_generate.call_count == len(rag_engine.LLM_MODELS) * 2
+
+
+@pytest.mark.parametrize("code", [400, 401, 403])
+def test_raises_non_retryable_error_for_permanent_api_errors(code):
     mock_generate = AsyncMock(side_effect=[_api_error(code), _ok_response()])
+    with patch.object(rag_engine.client.aio.models, "generate_content", mock_generate):
+        with pytest.raises(NonRetryableError):
+            asyncio.run(rag_engine.generate_medical_answer("đau đầu", ["ctx"]))
+
+    assert mock_generate.call_count == 1
+
+
+def test_rate_limit_falls_back_without_retrying_same_model():
+    mock_generate = AsyncMock(side_effect=[_api_error(429), _ok_response()])
     with patch.object(rag_engine.client.aio.models, "generate_content", mock_generate):
         result = asyncio.run(rag_engine.generate_medical_answer("đau đầu", ["ctx"]))
 
@@ -40,19 +84,11 @@ def test_falls_back_to_next_model_on_overload(code):
     assert models_called == [rag_engine.LLM_MODELS[0], rag_engine.LLM_MODELS[1]]
 
 
-def test_raises_when_all_models_overloaded():
-    mock_generate = AsyncMock(side_effect=[_api_error(503)] * len(rag_engine.LLM_MODELS))
+def test_invalid_response_schema_raises_non_retryable_error():
+    response = MagicMock(parsed=None, text="{}")
+    mock_generate = AsyncMock(return_value=response)
     with patch.object(rag_engine.client.aio.models, "generate_content", mock_generate):
-        with pytest.raises(AppBaseException):
-            asyncio.run(rag_engine.generate_medical_answer("đau đầu", ["ctx"]))
-
-    assert mock_generate.call_count == len(rag_engine.LLM_MODELS)
-
-
-def test_does_not_fallback_on_other_api_errors():
-    mock_generate = AsyncMock(side_effect=[_api_error(400), _ok_response()])
-    with patch.object(rag_engine.client.aio.models, "generate_content", mock_generate):
-        with pytest.raises(AppBaseException):
+        with pytest.raises(NonRetryableError):
             asyncio.run(rag_engine.generate_medical_answer("đau đầu", ["ctx"]))
 
     assert mock_generate.call_count == 1
@@ -62,29 +98,39 @@ def test_does_not_fallback_on_other_api_errors():
     "transport_error",
     [httpx.ConnectTimeout, httpx2.ConnectTimeout],
 )
-def test_falls_back_to_next_model_on_transport_error(transport_error):
+def test_falls_back_to_next_model_on_transport_error(
+    transport_error,
+    instant_retry_sleep,
+):
     mock_generate = AsyncMock(
-        side_effect=[transport_error("connection timed out"), _ok_response()]
+        side_effect=[
+            transport_error("connection timed out"),
+            transport_error("connection timed out"),
+            _ok_response(),
+        ]
     )
     with patch.object(rag_engine.client.aio.models, "generate_content", mock_generate):
         result = asyncio.run(rag_engine.generate_medical_answer("đau đầu", ["ctx"]))
 
     assert result.answer.startswith("Nên nghỉ ngơi")
     models_called = [c.kwargs["model"] for c in mock_generate.call_args_list]
-    assert models_called == [rag_engine.LLM_MODELS[0], rag_engine.LLM_MODELS[1]]
+    assert models_called == [
+        rag_engine.LLM_MODELS[0],
+        rag_engine.LLM_MODELS[0],
+        rag_engine.LLM_MODELS[1],
+    ]
 
 
-def test_raises_retryable_error_when_all_models_time_out():
+def test_raises_retryable_error_when_all_models_time_out(instant_retry_sleep):
     mock_generate = AsyncMock(
-        side_effect=[httpx2.ConnectTimeout("connection timed out")] * len(
-            rag_engine.LLM_MODELS
-        )
+        side_effect=[httpx2.ConnectTimeout("connection timed out")]
+        * (len(rag_engine.LLM_MODELS) * 2)
     )
     with patch.object(rag_engine.client.aio.models, "generate_content", mock_generate):
         with pytest.raises(TransientServiceException):
             asyncio.run(rag_engine.generate_medical_answer("đau đầu", ["ctx"]))
 
-    assert mock_generate.call_count == len(rag_engine.LLM_MODELS)
+    assert mock_generate.call_count == len(rag_engine.LLM_MODELS) * 2
 
 
 def test_gemini_config_uses_low_thinking_level():

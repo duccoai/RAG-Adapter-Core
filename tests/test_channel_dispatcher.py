@@ -25,7 +25,13 @@ class MockAdapter:
     def parse_update(self, _raw_body: bytes) -> InboundMessage | None:
         return None
 
-    async def send_text(self, recipient_id: str, text: str) -> None:
+    async def send_text(
+        self,
+        recipient_id: str,
+        text: str,
+        *,
+        deadline: float | None = None,
+    ) -> None:
         self.sent.append((recipient_id, text))
 
 
