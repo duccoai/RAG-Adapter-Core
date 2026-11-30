@@ -232,9 +232,10 @@
 ## TD-17. Xử lý inbound bằng Redis Streams và worker riêng
 
 - **Bối cảnh:** `BackgroundTasks` chạy trong process web nên có thể mất message khi container dừng hoặc request xử lý kéo dài.
-- **Quyết định:** Webhook xác thực rồi claim dedup và `XADD` message vào Redis Stream trong một Lua script. Worker độc lập đọc consumer group, `XACK` sau khi xử lý và gửi tin thành công; message lỗi được nhận lại qua `XAUTOCLAIM`.
+- **Quyết định:** Webhook xác thực rồi dùng `SET NX` + `XADD` trong một Lua script để chống trùng và enqueue nguyên tử; lỗi enqueue trả 503. Worker độc lập đọc consumer group, lưu kết quả RAG/tiến độ gửi theo message ID, và chỉ `XACK` sau khi gửi xong hoặc message đã được chuyển vào dead-letter stream.
 - **Bằng chứng:** `app/services/inbound_queue.py`, `app/worker.py`, `docker-compose.yml`.
 - **Hệ quả:**
-  - Redis AOF và volume lưu queue qua lần khởi động lại container; lỗi enqueue được trả ra để webhook provider có thể retry.
-  - Xử lý là ít nhất một lần, không bảo đảm gửi đúng một lần nếu worker dừng sau khi gửi nhưng trước `XACK`.
-  - Worker giữ message lỗi ở trạng thái pending và retry sau `INBOUND_QUEUE_RETRY_DELAY_SECONDS`.
+  - Redis AOF và volume lưu queue qua lần khởi động lại container; lỗi enqueue được trả 503 để webhook provider có thể retry.
+  - Worker timeout mỗi message sau `INBOUND_MESSAGE_TIMEOUT_SECONDS`; idle reclaim phải lớn hơn timeout xử lý cộng Redis socket timeout.
+  - Lỗi retryable được giữ pending và reclaim qua `XAUTOCLAIM`; sau `INBOUND_QUEUE_MAX_ATTEMPTS` lần lỗi hoặc lỗi không retryable, payload được chuyển sang `<stream>:dead` trước khi ACK.
+  - Kết quả RAG, cờ ghi lịch sử idempotent và số chunk đã gửi được lưu trong Redis để retry tiếp tục từ phần còn thiếu. Vẫn là at-least-once: nếu gửi thành công nhưng worker dừng trước khi lưu tiến độ, chunk đó có thể được gửi lại.

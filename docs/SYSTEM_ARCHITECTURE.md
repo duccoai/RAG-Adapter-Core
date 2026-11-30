@@ -119,7 +119,8 @@ Lưu ý: `rag_engine.py` đang làm cả việc điều phối RAG lẫn luồng
 - Image: `redis:7-alpine` (service `redis`, port 6379), bật `--appendonly yes`.
 - Biến cấu hình: `REDIS_URL`, `REDIS_KEY_PREFIX` trong `app/core/config.py`.
 - Redis lưu hội thoại/cache và inbound stream. `inbound_queue.py` dùng Lua script để claim ID chống trùng và `XADD` nguyên tử.
-- Worker dùng consumer group, `XAUTOCLAIM` để nhận lại message pending sau `INBOUND_QUEUE_RETRY_DELAY_SECONDS`; chỉ `XACK` khi xử lý và gửi tin thành công.
+- Worker dùng consumer group và `XAUTOCLAIM` để nhận lại pending sau `INBOUND_QUEUE_RETRY_DELAY_SECONDS`; giới hạn thời gian xử lý mỗi message bằng `INBOUND_MESSAGE_TIMEOUT_SECONDS`.
+- Trạng thái gồm câu trả lời RAG, cờ ghi history idempotent và số chunk đã gửi được lưu theo message ID; lỗi retryable giữ pending, lỗi không retry được hoặc quá `INBOUND_QUEUE_MAX_ATTEMPTS` chuyển vào `<stream>:dead`.
 - Đây là xử lý ít nhất một lần: tiến trình có thể gửi thành công rồi dừng trước `XACK`, khiến message được gửi lại.
 
 ### 3.3. Google Gemini API

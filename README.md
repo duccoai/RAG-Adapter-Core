@@ -147,7 +147,7 @@ docker compose ps
 Invoke-RestMethod http://localhost:8000/health
 ```
 
-Webhook chỉ xác thực và enqueue vào Redis Streams. Worker chạy riêng trong service `worker`; message lỗi sẽ ở trạng thái pending và được worker nhận lại sau `INBOUND_QUEUE_RETRY_DELAY_SECONDS` (mặc định 180 giây). Do cơ chế retry theo ít nhất một lần, gửi tin thành công nhưng tiến trình chết trước `XACK` có thể khiến lần xử lý sau gửi trùng.
+Webhook chỉ xác thực và enqueue vào Redis Streams; nếu Redis không nhận được message, webhook trả 503 để nhà cung cấp thử gửi lại. Worker chạy riêng trong service `worker`, lưu kết quả RAG và tiến độ gửi theo message ID để retry không gọi RAG lại hoặc ghi lịch sử lặp. Lỗi tạm thời được giữ pending; sau 3 lần lỗi hoặc lỗi không retry được, message được chuyển vào stream `<inbound-stream>:dead` rồi ACK. Worker giới hạn thời gian xử lý mỗi message ở 120 giây, thấp hơn idle reclaim mặc định 180 giây. Gửi thành công nhưng worker dừng trước khi lưu tiến độ vẫn có thể khiến một phần tin được gửi trùng (at-least-once).
 
 Đặt các PDF cần nạp vào `data/raw_pdfs/`, rồi chạy ingestion bên trong container:
 
@@ -207,7 +207,9 @@ Chỉ liệt kê tên biến. Giá trị thật không được ghi vào README 
 | `POSTGRES_PASSWORD` | Có | Mật khẩu PostgreSQL |
 | `POSTGRES_SERVER`, `POSTGRES_PORT`, `POSTGRES_USER`, `POSTGRES_DB` | Không | Kết nối PostgreSQL, có giá trị mặc định |
 | `REDIS_URL`, `REDIS_KEY_PREFIX` | Không | Kết nối và tiền tố khóa Redis |
-| `INBOUND_QUEUE_RETRY_DELAY_SECONDS` | Không | Thời gian chờ trước khi worker nhận lại message pending (mặc định 180 giây) |
+| `INBOUND_QUEUE_RETRY_DELAY_SECONDS` | Không | Ngưỡng idle trước khi reclaim message pending (mặc định 180 giây) |
+| `INBOUND_MESSAGE_TIMEOUT_SECONDS` | Không | Timeout tổng cho xử lý một message trong worker (mặc định 120 giây) |
+| `INBOUND_QUEUE_MAX_ATTEMPTS` | Không | Số lần lỗi tối đa trước khi chuyển message vào dead-letter stream (mặc định 3) |
 | `TELEGRAM_ENABLED` | Không | Bật kênh Telegram, mặc định `false` |
 | `TELEGRAM_BOT_TOKEN` | Khi bật Telegram | Token từ BotFather |
 | `TELEGRAM_WEBHOOK_SECRET` | Khi bật Telegram | Chuỗi 1-256 ký tự `[A-Za-z0-9_-]`, khớp với `secret_token` khi đăng ký webhook |
