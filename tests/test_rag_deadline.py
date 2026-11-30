@@ -90,7 +90,11 @@ def test_generate_falls_back_when_single_model_exceeds_its_own_timeout(monkeypat
 
     assert result.answer.startswith("Nên nghỉ ngơi")
     models_called = [c.kwargs["model"] for c in mock_generate.call_args_list]
-    assert models_called == [rag_engine.LLM_MODELS[0], rag_engine.LLM_MODELS[1]]
+    assert models_called == [
+        rag_engine.LLM_MODELS[0],
+        rag_engine.LLM_MODELS[0],
+        rag_engine.LLM_MODELS[1],
+    ]
 
 
 def test_generate_without_deadline_uses_settings_budget(monkeypatch):

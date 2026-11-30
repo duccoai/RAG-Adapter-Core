@@ -8,9 +8,20 @@ import httpx
 import httpx2
 from google import genai
 from google.genai import errors, types
+from pydantic import ValidationError
+from tenacity import (
+    AsyncRetrying,
+    before_sleep_log,
+    retry_if_exception,
+    stop_after_attempt,
+    wait_random_exponential,
+)
 
 from app.core.config import settings
-from app.core.exceptions import (AppBaseException, TransientServiceException)
+from app.core.exceptions import (
+    NonRetryableError,
+    TransientServiceException,
+)
 from app.schemas.medical import MedicalResponseSchema
 from app.db.pgvector_store import (
     insert_chunks_with_embeddings,
@@ -40,8 +51,9 @@ LLM_MODELS = [
     "gemini-3.5-flash-lite",
     "gemini-3.1-flash-lite",
 ]
-# Mã lỗi quá tải (503) hoặc hết thời gian chờ phía server (504) thì mới chuyển sang model kế tiếp
-FALLBACK_STATUS_CODES = {429, 503, 504}
+RETRYABLE_STATUS_CODES = {503, 504}
+MAX_MODEL_ATTEMPTS = 2
+RETRY_BACKOFF_MAX_SECONDS = 0.5
 
 SYSTEM_INSTRUCTION = (
     "Bạn là Trợ lý Y tế Thông minh. Chỉ sử dụng thông tin trong tài liệu Context được cung cấp để tư vấn.\n"
@@ -89,8 +101,52 @@ async def _call_gemini(model: str, full_prompt: str) -> MedicalResponseSchema:
     if isinstance(response.parsed, MedicalResponseSchema):
         return response.parsed
     if not response.text:
-        raise ValueError("Gemini trả về nội dung rỗng (có thể bị chặn bởi safety filter)")
-    return MedicalResponseSchema.model_validate_json(response.text)
+        raise NonRetryableError(
+            "Gemini trả về nội dung rỗng hoặc không đúng schema."
+        )
+    try:
+        return MedicalResponseSchema.model_validate_json(response.text)
+    except ValidationError as exc:
+        raise NonRetryableError(
+            "Gemini trả về nội dung không đúng schema."
+        ) from exc
+
+
+def _is_retryable_gemini_error(exc: BaseException) -> bool:
+    if isinstance(exc, errors.APIError):
+        return exc.code in RETRYABLE_STATUS_CODES
+    return isinstance(
+        exc,
+        (
+            httpx.TransportError,
+            httpx2.TransportError,
+            asyncio.TimeoutError,
+            TimeoutError,
+            ConnectionError,
+        ),
+    )
+
+
+async def _call_gemini_with_retry(
+    model: str,
+    full_prompt: str,
+) -> MedicalResponseSchema:
+    async for attempt in AsyncRetrying(
+        retry=retry_if_exception(_is_retryable_gemini_error),
+        stop=stop_after_attempt(MAX_MODEL_ATTEMPTS),
+        wait=wait_random_exponential(
+            multiplier=0.1,
+            max=RETRY_BACKOFF_MAX_SECONDS,
+        ),
+        before_sleep=before_sleep_log(logger, logging.WARNING),
+        reraise=True,
+    ):
+        with attempt:
+            return await asyncio.wait_for(
+                _call_gemini(model, full_prompt),
+                timeout=LLM_TIMEOUT_S,
+            )
+    raise RuntimeError("Gemini retry loop ended without a response.")
 
 
 async def ingest_document_chunks(chunks: list[dict]) -> int:
@@ -160,7 +216,6 @@ async def retrieve_medical_contexts(
         ) from exc
 
 # Hàm điều phối chính: ghép context vào prompt và trả về câu trả lời đúng cấu trúc MedicalResponseSchema.
-# Nếu model hiện tại trả về 503/504, tự động thử model dự phòng tiếp theo trong LLM_MODELS.
 async def generate_medical_answer(
     query: str,
     retrieved_contexts: list[str],
@@ -193,34 +248,43 @@ async def generate_medical_answer(
             logger.warning("Hết thời gian chờ tổng, không gọi thêm model nào sau %s", model)
             break
 
+        has_next = index + 1 < len(LLM_MODELS)
+        fallback_reserve = min(LLM_TIMEOUT_S, remaining) if has_next else 0.0
+        model_budget = remaining - fallback_reserve
+        if model_budget <= 0:
+            logger.warning(
+                "Không đủ thời gian để gọi %s và giữ ngân sách cho model dự phòng",
+                model,
+            )
+            continue
+
         try:
-            # Giới hạn model theo min(timeout riêng, thời gian còn lại của deadline tổng)
             result = await asyncio.wait_for(
-                _call_gemini(model, full_prompt),
-                timeout=min(LLM_TIMEOUT_S, remaining),
+                _call_gemini_with_retry(model, full_prompt),
+                timeout=model_budget,
             )
             # Không tin sources do LLM sinh: chỉ giữ những nguồn khớp với tài liệu đã truy xuất
             return result.model_copy(
                 update={"sources": _verify_sources(result.sources, source_index or {})}
             )
 
+        except NonRetryableError:
+            raise
+
         except errors.APIError as e:
             logger.error(
                 "Lỗi gọi Gemini API (model=%s, code=%s, status=%s): %s",
                 model, e.code, e.status, e.message,
             )
-            # Chỉ fallback lỗi rate limit hoặc lỗi tạm thời phía dịch vụ.
-            if e.code not in FALLBACK_STATUS_CODES:
-                raise AppBaseException(
+            if e.code not in RETRYABLE_STATUS_CODES and e.code != 429:
+                raise NonRetryableError(
                     message="Dịch vụ tư vấn AI tạm thời không khả dụng, vui lòng thử lại sau.",
-                    status_code=502,
                 ) from e
 
             last_error = e
-            has_next = index + 1 < len(LLM_MODELS)
             if has_next:
                 logger.warning(
-                    "Model %s quá tải (code=%s), chuyển sang model dự phòng %s",
+                    "Model %s trả lỗi (code=%s), chuyển sang model dự phòng %s",
                     model, e.code, LLM_MODELS[index + 1],
                 )
 
@@ -232,7 +296,6 @@ async def generate_medical_answer(
             ConnectionError,
         ) as e:
             last_error = e
-            has_next = index + 1 < len(LLM_MODELS)
             logger.warning(
                 "Lỗi kết nối Gemini (model=%s, error=%s): %s",
                 model,
@@ -249,12 +312,11 @@ async def generate_medical_answer(
         except Exception as ex:
             # Lỗi cấu hình, parse JSON hoặc validate không phải lỗi kết nối tạm thời.
             logger.exception("Lỗi không xác định khi gọi Gemini (model=%s): %s", model, ex)
-            raise AppBaseException(
+            raise NonRetryableError(
                 message="Lỗi hệ thống khi gọi dịch vụ tư vấn AI.",
-                status_code=502,
             ) from ex
 
-    # Tất cả model trong danh sách đều quá tải/timeout -> Trả về TransientServiceException (503, retryable=True)
+    # Tất cả model đều quá tải, rate limited hoặc timeout.
     logger.error("Tất cả model dự phòng (%s) đều không khả dụng", ", ".join(LLM_MODELS))
     raise TransientServiceException(
         "Dịch vụ tư vấn AI tạm thời quá tải hoặc hết thời gian phản hồi, vui lòng thử lại sau ít phút."

@@ -29,6 +29,17 @@ class TransientServiceException(AppBaseException):
         )
 
 
+class NonRetryableError(AppBaseException):
+    """Lỗi vĩnh viễn từ dịch vụ ngoài hoặc phản hồi không đúng schema."""
+
+    def __init__(self, message: str):
+        super().__init__(
+            message=message,
+            status_code=502,
+            retryable=False,
+        )
+
+
 async def app_exception_handler(request: Request, exc: AppBaseException):
     return JSONResponse(
         status_code=exc.status_code,
