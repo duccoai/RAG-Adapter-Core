@@ -134,7 +134,11 @@ def test_redis_failure_still_returns_answer(monkeypatch):
 # Ca 6: hai câu hỏi giống nhau, không có history -> lần 2 lấy từ cache, không gọi RAG
 def test_identical_question_without_history_hits_cache(monkeypatch):
     rag_mock = AsyncMock(return_value=_answer(text="Đáp án cache"))
+    load_recent_chat_turns = AsyncMock(return_value=[])
+    delete_chat_turns = AsyncMock()
     monkeypatch.setattr(chat_memory_service, "answer_medical_query", rag_mock)
+    monkeypatch.setattr(chat_memory, "load_recent_chat_turns", load_recent_chat_turns)
+    monkeypatch.setattr(chat_memory, "delete_chat_turns", delete_chat_turns)
 
     async def scenario():
         first = await answer_with_memory(USER, QUESTION)
@@ -147,6 +151,8 @@ def test_identical_question_without_history_hits_cache(monkeypatch):
 
     assert rag_mock.await_count == 1
     assert second.answer == first.answer == "Đáp án cache"
+    assert load_recent_chat_turns.await_count == 2
+    delete_chat_turns.assert_awaited_once_with(USER)
 
 
 # Ca 7: câu hỏi cấp cứu trả cảnh báo, không gọi RAG, không tạo khóa cache hay memory
