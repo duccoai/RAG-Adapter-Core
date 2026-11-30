@@ -1,10 +1,11 @@
+import pymupdf
+import pytest
+
 from app.services.ingestion import (
     chunk_markdown,
     clean_markdown_text,
     extract_and_chunk_pdf,
 )
-
-SAMPLE_PDF = "data/raw_pdfs/Triệu-chứng-bệnh-ở-nhà-thuốc.pdf"
 
 
 def test_clean_markdown_text_removes_running_lines_and_page_numbers():
@@ -48,8 +49,19 @@ def test_chunk_markdown_inherits_headers_and_builds_breadcrumb():
     assert last["content"] == "Tiêu đề: Chương 1 > Mục A > Mục A.1\nNội dung: Nội dung ngắn."
 
 
-def test_extract_and_chunk_pdf():
-    chunks = extract_and_chunk_pdf(SAMPLE_PDF)
+@pytest.fixture
+def sample_pdf(tmp_path):
+    pdf_path = tmp_path / "Triệu-chứng-bệnh-ở-nhà-thuốc.pdf"
+    document = pymupdf.open()
+    page = document.new_page()
+    page.insert_text((72, 72), "Sample medical document for ingestion testing.")
+    document.save(pdf_path)
+    document.close()
+    return pdf_path
+
+
+def test_extract_and_chunk_pdf(sample_pdf):
+    chunks = extract_and_chunk_pdf(sample_pdf)
 
     assert len(chunks) > 0
     assert all(c["content"].startswith(("Tiêu đề: ", "Nội dung: ")) for c in chunks)
