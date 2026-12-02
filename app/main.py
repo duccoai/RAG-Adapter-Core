@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager, suppress
 from app.db.redis_cache import close_redis, init_redis
 from api.v1.router import api_router
 from app.core.config import settings
+from app.domain.profile import get_profile
 from app.core.exceptions import (
     AppBaseException,
     app_exception_handler,
@@ -44,6 +45,7 @@ async def _chat_history_retention_loop() -> None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    get_profile()
     initialize_adapters()
     # Khởi tạo extension & pool kết nối pgvector khi server khởi động
     await init_vector_db()

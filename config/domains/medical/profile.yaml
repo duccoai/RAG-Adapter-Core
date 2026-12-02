@@ -1,0 +1,43 @@
+# config/domains/medical/profile.yaml
+name: medical
+display_name: Medical RAG Bot          # -> PROJECT_NAME khi không set env
+vector_table: medical_documents        # -> tên bảng pgvector
+default_category: tu_van_nha_thuoc     # -> category khi nạp tài liệu nếu không truyền
+prompt_file: prompts/system.md         # -> SYSTEM_INSTRUCTION
+
+emergency:
+  keywords:
+    - tự tử
+    - uống thuốc trừ sâu
+    - uống thuốc sâu
+    - ngưng thở
+    - bất tỉnh
+    - co giật
+    - đau ngực dữ dội
+    - nôn ra máu
+  message: >-
+    CẢNH BÁO KHẨN CẤP: Tình trạng bạn mô tả có nguy cơ đe dọa tính mạng.
+    Hãy gọi ngay cấp cứu 115 hoặc đưa người bệnh đến cơ sở y tế gần nhất ngay lập tức!
+  source: Quy trình Sơ cấp cứu Khẩn cấp - Bộ Y tế
+
+messages:
+  no_context: >-
+    Xin lỗi, cơ sở dữ liệu hiện tại chưa có thông tin chính thức về vấn đề bạn đang hỏi.
+    Bạn vui lòng tham khảo ý kiến trực tiếp của chuyên gia.
+  default_citation_source: Tài liệu tham khảo
+  disclaimer: >-
+    Lưu ý: Thông tin chỉ mang tính chất tham khảo, không thay thế cho chỉ định trực tiếp từ chuyên gia.
+  min_answer_chars: 10
+
+labels:
+  dosage: "Liều khuyến nghị:"          # Nhãn tùy chọn, bỏ khóa này thì không hiển thị mục
+  sources: "Nguồn tham khảo:"
+  context: "Context:"
+  question: "Câu hỏi của người dùng:"
+  history: "Lịch sử hội thoại gần đây (chỉ để hiểu ngữ cảnh, KHÔNG dùng làm nguồn trích dẫn):"
+
+answer_schema:                         # Trường bổ sung ngoài lõi (answer, sources, urgency_flag, notices)
+  recommended_dosage:
+    type: string | null
+    default: null
+    description: Liều dùng khuyến nghị trích xuất từ tài liệu (nếu có)
