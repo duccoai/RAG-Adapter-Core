@@ -1,9 +1,4 @@
-from app.channels.formatting import (
-    DOSAGE_LABEL,
-    SOURCES_LABEL,
-    result_to_text,
-    split_text,
-)
+from app.channels.formatting import result_to_text, split_text
 from app.channels.messages import FALLBACK_TEXT, HINT_TEXT
 from app.schemas.medical import MedicalResponseSchema
 
