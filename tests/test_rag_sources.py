@@ -1,6 +1,7 @@
 import asyncio
 from unittest.mock import AsyncMock, MagicMock, patch
 
+from app.domain.profile import get_profile
 from app.schemas.medical import MedicalResponseSchema
 from app.services import rag_engine
 
@@ -161,5 +162,5 @@ def test_answer_medical_query_sends_citations_in_context():
 
 
 def test_system_instruction_requires_citing_only_context_sources():
-    assert "Trường sources" in rag_engine.SYSTEM_INSTRUCTION
-    assert "Tuyệt đối không tự đặt" in rag_engine.SYSTEM_INSTRUCTION
+    assert "Trường sources" in get_profile().system_instruction
+    assert "Tuyệt đối không tự đặt" in get_profile().system_instruction

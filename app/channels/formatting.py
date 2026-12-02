@@ -1,7 +1,5 @@
+from app.domain.profile import get_profile
 from app.schemas.medical import MedicalResponseSchema
-
-DOSAGE_LABEL = "Liều khuyến nghị:"
-SOURCES_LABEL = "Nguồn tham khảo:"
 
 # Thứ tự ưu tiên khi cắt: đoạn văn -> dòng -> khoảng trắng -> ký tự
 _SPLIT_SEPARATORS = ("\n\n", "\n", " ")
@@ -53,15 +51,16 @@ def _split_recursive(text: str, limit: int, separators: tuple[str, ...]) -> list
 
 
 def _build_sections(result: MedicalResponseSchema) -> list[str]:
+    labels = get_profile().labels
     sections = [result.answer.strip()]
 
-    if result.recommended_dosage and result.recommended_dosage.strip():
-        sections.append(f"{DOSAGE_LABEL} {result.recommended_dosage.strip()}")
+    if labels.dosage and result.recommended_dosage and result.recommended_dosage.strip():
+        sections.append(f"{labels.dosage} {result.recommended_dosage.strip()}")
 
     # Chỉ lấy nguồn đã được kiểm chứng, bỏ trùng và bỏ mục rỗng, giữ thứ tự
     unique_sources = list(dict.fromkeys(s.strip() for s in result.sources if s and s.strip()))
     if unique_sources:
-        sections.append(SOURCES_LABEL + "\n" + "\n".join(f"- {s}" for s in unique_sources))
+        sections.append(labels.sources + "\n" + "\n".join(f"- {s}" for s in unique_sources))
 
     if result.disclaimer and result.disclaimer.strip():
         sections.append(result.disclaimer.strip())

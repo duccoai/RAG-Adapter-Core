@@ -16,6 +16,7 @@ from app.channels.registry import initialize_adapters
 from app.channels.telegram.client import close_telegram_client
 from app.channels.zalo.client import close_zalo_client
 from app.core.config import settings
+from app.domain.profile import get_profile
 from app.core.exceptions import AppBaseException
 from app.db.chat_history_store import (
     ChatHistoryPersistenceError,
@@ -388,6 +389,7 @@ async def _ack(redis: Redis, entry_id: str) -> None:
 
 
 async def run_worker() -> None:
+    get_profile()
     initialize_adapters()
     try:
         failure_handling_reserve = (

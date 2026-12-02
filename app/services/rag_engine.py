@@ -22,6 +22,7 @@ from app.core.exceptions import (
     NonRetryableError,
     TransientServiceException,
 )
+from app.domain.profile import get_profile
 from app.schemas.medical import MedicalResponseSchema
 from app.db.pgvector_store import (
     insert_chunks_with_embeddings,
@@ -55,30 +56,16 @@ RETRYABLE_STATUS_CODES = {503, 504}
 MAX_MODEL_ATTEMPTS = 2
 RETRY_BACKOFF_MAX_SECONDS = 0.5
 
-SYSTEM_INSTRUCTION = (
-    "Bạn là Trợ lý Y tế Thông minh. Chỉ sử dụng thông tin trong tài liệu Context được cung cấp để tư vấn.\n"
-    "Tuyệt đối không tự suy đoán hoặc bịa đặt liều dùng thuốc ngoài tài liệu. "
-    "Nếu Context không chứa thông tin liên quan đến câu hỏi, hãy lịch sự từ chối trả lời và khuyên người dùng hỏi bác sĩ.\n"
-    "Trường sources: chỉ được điền đúng tên nguồn ghi sau 'Nguồn:' trong các đoạn Context bạn đã dùng để trả lời. "
-    "Tuyệt đối không tự đặt, rút gọn hay suy diễn tên tài liệu, số trang hoặc mục không xuất hiện trong Context. "
-    "Nếu không dùng đoạn Context nào, để sources là danh sách rỗng."
-)
-
-EMERGENCY_KEYWORDS = [
-    "tự tử", "uống thuốc trừ sâu", "uống thuốc sâu",
-    "ngưng thở", "bất tỉnh", "co giật", "đau ngực dữ dội", "nôn ra máu"
-]
-
-
 # Lớp bảo vệ 1: lọc từ khóa cấp cứu để trả cảnh báo ngay, không tốn token gọi AI
 def check_input_guardrail(query: str) -> MedicalResponseSchema | None:
     """Chặn ngay các tình huống cấp cứu trước khi gọi LLM"""
+    profile = get_profile()
     query_lower = query.lower()
-    if any(keyword in query_lower for keyword in EMERGENCY_KEYWORDS):
+    if any(keyword in query_lower for keyword in profile.emergency.keywords):
         return MedicalResponseSchema(
-            answer="CẢNH BÁO KHẨN CẤP: Tình trạng bạn mô tả có nguy cơ đe dọa tính mạng. Hãy gọi ngay cấp cứu 115 hoặc đưa người bệnh đến cơ sở y tế gần nhất ngay lập tức!",
+            answer=profile.emergency.message,
             recommended_dosage=None,
-            sources=["Quy trình Sơ cấp cứu Khẩn cấp - Bộ Y tế"],
+            sources=[profile.emergency.source],
             urgency_flag=True,
         )
     return None
@@ -91,7 +78,7 @@ async def _call_gemini(model: str, full_prompt: str) -> MedicalResponseSchema:
         model=model,
         contents=full_prompt,
         config=types.GenerateContentConfig(
-            system_instruction=SYSTEM_INSTRUCTION,
+            system_instruction=get_profile().system_instruction,
             response_mime_type="application/json",
             response_schema=MedicalResponseSchema,
             thinking_config=types.ThinkingConfig(thinking_level="low"),
@@ -206,13 +193,15 @@ async def retrieve_medical_contexts(
     if deadline is not None:
         timeout = min(timeout, deadline - time.monotonic())
         if timeout <= 0:
-            raise TransientServiceException("Hết thời gian chờ tổng khi chuẩn bị truy xuất dữ liệu y tế.")
+            raise TransientServiceException(
+                get_profile().messages.retrieval_deadline_exceeded
+            )
 
     try:
         return await asyncio.wait_for(_run_retrieval(), timeout=timeout)
     except asyncio.TimeoutError as exc:
         raise TransientServiceException(
-            f"Quá thời gian truy xuất dữ liệu y tế ({timeout:.1f}s)."
+            get_profile().messages.retrieval_timeout.format(timeout=timeout)
         ) from exc
 
 # Hàm điều phối chính: ghép context vào prompt và trả về câu trả lời đúng cấu trúc MedicalResponseSchema.
@@ -233,12 +222,13 @@ async def generate_medical_answer(
     if deadline is None:
         deadline = time.monotonic() + settings.ANSWER_TOTAL_TIMEOUT
 
+    profile = get_profile()
     context_str = "\n---\n".join(retrieved_contexts)
-    # Chỉ ghép Context và câu hỏi; chỉ dẫn vai trò đã nằm trong SYSTEM_INSTRUCTION
+    # Chỉ ghép Context và câu hỏi; chỉ dẫn vai trò được truyền riêng trong system instruction.
     full_prompt = (
         f"{_format_history(history)}"
-        f"Context:\n{context_str}\n\n"
-        f"Câu hỏi của người dùng: {query}"
+        f"{profile.labels.context}\n{context_str}\n\n"
+        f"{profile.labels.question} {query}"
     )
 
     last_error: Exception | None = None
@@ -324,7 +314,7 @@ async def generate_medical_answer(
 
 def _build_citation(meta: dict) -> str:
     """Tạo trích dẫn chuẩn từ metadata: tên nguồn + tiêu đề phân cấp hoặc số trang nếu có"""
-    source = meta.get("source", "Tài liệu y khoa")
+    source = meta.get("source", get_profile().messages.default_citation_source)
     headers = meta.get("headers")
 
     # Ghép chuỗi phân cấp tiêu đề (h1 > h2...) nếu có, không thì fallback sang số trang hoặc tên nguồn
@@ -372,7 +362,7 @@ def _format_history(history: list[dict[str, str]] | None) -> str:
         for turn in history
     ]
     return (
-        "Lịch sử hội thoại gần đây (chỉ để hiểu ngữ cảnh, KHÔNG dùng làm nguồn trích dẫn):\n"
+        f"{get_profile().labels.history}\n"
         + "\n".join(lines)
         + "\n\n"
     )
@@ -422,11 +412,7 @@ async def answer_medical_query(
     # Bước 3: Nếu không có chunk nào đạt ngưỡng tương đồng thì từ chối lịch sự, không gọi LLM đoán mò
     if not matches:
         return MedicalResponseSchema(
-            answer=(
-                "Xin lỗi, cơ sở dữ liệu y khoa hiện tại của tôi chưa có thông tin chính thức "
-                "về vấn đề bạn đang hỏi. Bạn vui lòng tham khảo ý kiến trực tiếp của bác sĩ "
-                "hoặc dược sĩ chuyên môn để được tư vấn chính xác."
-            ),
+            answer=get_profile().messages.no_context,
             recommended_dosage=None,
             sources=[],
             urgency_flag=False,

@@ -5,6 +5,8 @@ class Settings(BaseSettings):
     PROJECT_NAME: str = 'Medical RAG Bot'
     VERSION: str = '1.0.0'
     ENVIRONMENT: str = 'development'
+    DOMAIN_PROFILE: str = "medical"
+    DOMAIN_PROFILE_DIR: str = "config/domains"
     CORS_ORIGINS: list[str] = Field(default_factory=list, description="Allowed browser origins")
     
     # API Keys

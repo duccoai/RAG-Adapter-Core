@@ -1,0 +1,99 @@
+# app/domain/profile.py
+from functools import lru_cache
+import logging
+from pathlib import Path
+
+from pydantic import BaseModel, Field
+import yaml
+
+from app.core.config import settings
+
+logger = logging.getLogger(__name__)
+_CORE_ANSWER_FIELDS = {"answer", "sources", "urgency_flag", "notices"}
+
+
+class EmergencyConfig(BaseModel):
+    keywords: list[str] = Field(default_factory=list)
+    message: str
+    source: str
+
+
+class MessagesConfig(BaseModel):
+    no_context: str
+    default_citation_source: str
+    retrieval_deadline_exceeded: str
+    retrieval_timeout: str
+    disclaimer: str
+    min_answer_chars: int = 10
+
+
+class LabelsConfig(BaseModel):
+    dosage: str | None = None
+    sources: str
+    context: str
+    question: str
+    history: str
+
+
+class DomainProfile(BaseModel):
+    name: str
+    display_name: str
+    vector_table: str
+    default_category: str | None = None
+    system_instruction: str           # Đã đọc từ prompt_file khi load
+    emergency: EmergencyConfig
+    messages: MessagesConfig
+    labels: LabelsConfig
+    answer_schema: dict[str, dict]    # Spec trường bổ sung, dùng bởi schema_factory
+
+
+@lru_cache(maxsize=1)
+def get_profile() -> DomainProfile:
+    """Đọc profile theo settings.DOMAIN_PROFILE từ settings.DOMAIN_PROFILE_DIR. Lỗi cấu hình -> raise khi khởi động."""
+    profile_root = Path(settings.DOMAIN_PROFILE_DIR)
+    if not profile_root.is_dir():
+        raise RuntimeError(
+            f"Domain profile directory does not exist: {profile_root}"
+        )
+
+    profile_dir = profile_root / settings.DOMAIN_PROFILE
+    profile_path = profile_dir / "profile.yaml"
+    try:
+        with profile_path.open(encoding="utf-8") as profile_file:
+            profile_data = yaml.safe_load(profile_file)
+    except FileNotFoundError as exc:
+        raise RuntimeError(f"Domain profile file does not exist: {profile_path}") from exc
+
+    if not isinstance(profile_data, dict):
+        raise RuntimeError(f"Domain profile must contain a YAML mapping: {profile_path}")
+
+    prompt_file = profile_data.get("prompt_file")
+    if not isinstance(prompt_file, str) or not prompt_file.strip():
+        raise RuntimeError(f"Domain profile has a missing or empty prompt_file: {profile_path}")
+
+    prompt_path = profile_dir / prompt_file
+    try:
+        system_instruction = prompt_path.read_text(encoding="utf-8")
+    except FileNotFoundError as exc:
+        raise RuntimeError(f"Domain prompt file does not exist: {prompt_path}") from exc
+    if not system_instruction.strip():
+        raise RuntimeError(f"Domain prompt file is empty: {prompt_path}")
+
+    profile_data["system_instruction"] = system_instruction
+    profile_data.pop("prompt_file")
+    profile = DomainProfile.model_validate(profile_data)
+
+    duplicates = _CORE_ANSWER_FIELDS.intersection(profile.answer_schema)
+    if duplicates:
+        names = ", ".join(sorted(duplicates))
+        raise RuntimeError(
+            f"Domain answer_schema contains reserved core field(s): {names}"
+        )
+
+    if not profile.emergency.keywords:
+        logger.warning(
+            "Domain profile '%s' has no emergency keywords.",
+            profile.name,
+        )
+
+    return profile
