@@ -22,6 +22,7 @@ from app.core.exceptions import (
     NonRetryableError,
     TransientServiceException,
 )
+from app.domain.profile import get_profile
 from app.schemas.medical import MedicalResponseSchema
 from app.db.pgvector_store import (
     insert_chunks_with_embeddings,
@@ -55,30 +56,16 @@ RETRYABLE_STATUS_CODES = {503, 504}
 MAX_MODEL_ATTEMPTS = 2
 RETRY_BACKOFF_MAX_SECONDS = 0.5
 
-SYSTEM_INSTRUCTION = (
-    "Bạn là Trợ lý Y tế Thông minh. Chỉ sử dụng thông tin trong tài liệu Context được cung cấp để tư vấn.\n"
-    "Tuyệt đối không tự suy đoán hoặc bịa đặt liều dùng thuốc ngoài tài liệu. "
-    "Nếu Context không chứa thông tin liên quan đến câu hỏi, hãy lịch sự từ chối trả lời và khuyên người dùng hỏi bác sĩ.\n"
-    "Trường sources: chỉ được điền đúng tên nguồn ghi sau 'Nguồn:' trong các đoạn Context bạn đã dùng để trả lời. "
-    "Tuyệt đối không tự đặt, rút gọn hay suy diễn tên tài liệu, số trang hoặc mục không xuất hiện trong Context. "
-    "Nếu không dùng đoạn Context nào, để sources là danh sách rỗng."
-)
-
-EMERGENCY_KEYWORDS = [
-    "tự tử", "uống thuốc trừ sâu", "uống thuốc sâu",
-    "ngưng thở", "bất tỉnh", "co giật", "đau ngực dữ dội", "nôn ra máu"
-]
-
-
 # Lớp bảo vệ 1: lọc từ khóa cấp cứu để trả cảnh báo ngay, không tốn token gọi AI
 def check_input_guardrail(query: str) -> MedicalResponseSchema | None:
     """Chặn ngay các tình huống cấp cứu trước khi gọi LLM"""
+    profile = get_profile()
     query_lower = query.lower()
-    if any(keyword in query_lower for keyword in EMERGENCY_KEYWORDS):
+    if any(keyword in query_lower for keyword in profile.emergency.keywords):
         return MedicalResponseSchema(
-            answer="CẢNH BÁO KHẨN CẤP: Tình trạng bạn mô tả có nguy cơ đe dọa tính mạng. Hãy gọi ngay cấp cứu 115 hoặc đưa người bệnh đến cơ sở y tế gần nhất ngay lập tức!",
+            answer=profile.emergency.message,
             recommended_dosage=None,
-            sources=["Quy trình Sơ cấp cứu Khẩn cấp - Bộ Y tế"],
+            sources=[profile.emergency.source],
             urgency_flag=True,
         )
     return None
@@ -91,7 +78,7 @@ async def _call_gemini(model: str, full_prompt: str) -> MedicalResponseSchema:
         model=model,
         contents=full_prompt,
         config=types.GenerateContentConfig(
-            system_instruction=SYSTEM_INSTRUCTION,
+            system_instruction=get_profile().system_instruction,
             response_mime_type="application/json",
             response_schema=MedicalResponseSchema,
             thinking_config=types.ThinkingConfig(thinking_level="low"),
@@ -234,7 +221,7 @@ async def generate_medical_answer(
         deadline = time.monotonic() + settings.ANSWER_TOTAL_TIMEOUT
 
     context_str = "\n---\n".join(retrieved_contexts)
-    # Chỉ ghép Context và câu hỏi; chỉ dẫn vai trò đã nằm trong SYSTEM_INSTRUCTION
+    # Chỉ ghép Context và câu hỏi; chỉ dẫn vai trò được truyền riêng trong system instruction.
     full_prompt = (
         f"{_format_history(history)}"
         f"Context:\n{context_str}\n\n"
