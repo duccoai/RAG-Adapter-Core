@@ -193,13 +193,15 @@ async def retrieve_medical_contexts(
     if deadline is not None:
         timeout = min(timeout, deadline - time.monotonic())
         if timeout <= 0:
-            raise TransientServiceException("Hết thời gian chờ tổng khi chuẩn bị truy xuất dữ liệu y tế.")
+            raise TransientServiceException(
+                get_profile().messages.retrieval_deadline_exceeded
+            )
 
     try:
         return await asyncio.wait_for(_run_retrieval(), timeout=timeout)
     except asyncio.TimeoutError as exc:
         raise TransientServiceException(
-            f"Quá thời gian truy xuất dữ liệu y tế ({timeout:.1f}s)."
+            get_profile().messages.retrieval_timeout.format(timeout=timeout)
         ) from exc
 
 # Hàm điều phối chính: ghép context vào prompt và trả về câu trả lời đúng cấu trúc MedicalResponseSchema.
@@ -220,12 +222,13 @@ async def generate_medical_answer(
     if deadline is None:
         deadline = time.monotonic() + settings.ANSWER_TOTAL_TIMEOUT
 
+    profile = get_profile()
     context_str = "\n---\n".join(retrieved_contexts)
     # Chỉ ghép Context và câu hỏi; chỉ dẫn vai trò được truyền riêng trong system instruction.
     full_prompt = (
         f"{_format_history(history)}"
-        f"Context:\n{context_str}\n\n"
-        f"Câu hỏi của người dùng: {query}"
+        f"{profile.labels.context}\n{context_str}\n\n"
+        f"{profile.labels.question} {query}"
     )
 
     last_error: Exception | None = None
@@ -311,7 +314,7 @@ async def generate_medical_answer(
 
 def _build_citation(meta: dict) -> str:
     """Tạo trích dẫn chuẩn từ metadata: tên nguồn + tiêu đề phân cấp hoặc số trang nếu có"""
-    source = meta.get("source", "Tài liệu y khoa")
+    source = meta.get("source", get_profile().messages.default_citation_source)
     headers = meta.get("headers")
 
     # Ghép chuỗi phân cấp tiêu đề (h1 > h2...) nếu có, không thì fallback sang số trang hoặc tên nguồn
@@ -359,7 +362,7 @@ def _format_history(history: list[dict[str, str]] | None) -> str:
         for turn in history
     ]
     return (
-        "Lịch sử hội thoại gần đây (chỉ để hiểu ngữ cảnh, KHÔNG dùng làm nguồn trích dẫn):\n"
+        f"{get_profile().labels.history}\n"
         + "\n".join(lines)
         + "\n\n"
     )
@@ -409,11 +412,7 @@ async def answer_medical_query(
     # Bước 3: Nếu không có chunk nào đạt ngưỡng tương đồng thì từ chối lịch sự, không gọi LLM đoán mò
     if not matches:
         return MedicalResponseSchema(
-            answer=(
-                "Xin lỗi, cơ sở dữ liệu y khoa hiện tại của tôi chưa có thông tin chính thức "
-                "về vấn đề bạn đang hỏi. Bạn vui lòng tham khảo ý kiến trực tiếp của bác sĩ "
-                "hoặc dược sĩ chuyên môn để được tư vấn chính xác."
-            ),
+            answer=get_profile().messages.no_context,
             recommended_dosage=None,
             sources=[],
             urgency_flag=False,

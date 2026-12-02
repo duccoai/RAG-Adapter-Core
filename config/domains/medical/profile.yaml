@@ -21,6 +21,8 @@ emergency:
 messages:
   no_context: "Xin lỗi, cơ sở dữ liệu y khoa hiện tại của tôi chưa có thông tin chính thức về vấn đề bạn đang hỏi. Bạn vui lòng tham khảo ý kiến trực tiếp của bác sĩ hoặc dược sĩ chuyên môn để được tư vấn chính xác."
   default_citation_source: "Tài liệu y khoa"
+  retrieval_deadline_exceeded: "Hết thời gian chờ tổng khi chuẩn bị truy xuất dữ liệu y tế."
+  retrieval_timeout: "Quá thời gian truy xuất dữ liệu y tế ({timeout:.1f}s)."
   disclaimer: >-
     Lưu ý: Thông tin chỉ mang tính chất tham khảo, không thay thế cho chỉ định trực tiếp từ chuyên gia.
   min_answer_chars: 10

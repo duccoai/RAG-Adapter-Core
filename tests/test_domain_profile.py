@@ -1,0 +1,105 @@
+import logging
+
+import pytest
+import yaml
+
+from app.core.config import settings
+from app.domain import profile as profile_module
+
+
+@pytest.fixture
+def profile_config(tmp_path, monkeypatch):
+    profile_root = tmp_path / "domains"
+    profile_dir = profile_root / "test"
+    profile_dir.mkdir(parents=True)
+    profile_path = profile_dir / "profile.yaml"
+    prompt_path = profile_dir / "system.md"
+    profile_data = {
+        "name": "test",
+        "display_name": "Test",
+        "vector_table": "test_documents",
+        "prompt_file": "system.md",
+        "emergency": {"keywords": ["urgent"], "message": "Help", "source": "Source"},
+        "messages": {
+            "no_context": "No context",
+            "default_citation_source": "Source",
+            "retrieval_deadline_exceeded": "Deadline exceeded",
+            "retrieval_timeout": "Retrieval timed out ({timeout:.1f}s)",
+            "disclaimer": "Disclaimer",
+        },
+        "labels": {
+            "sources": "Sources",
+            "context": "Context",
+            "question": "Question",
+            "history": "History",
+        },
+        "answer_schema": {"extra_field": {"type": "string"}},
+    }
+
+    def write_profile(**updates):
+        data = {**profile_data, **updates}
+        profile_path.write_text(yaml.safe_dump(data), encoding="utf-8")
+
+    prompt_path.write_text("System prompt", encoding="utf-8")
+    write_profile()
+    monkeypatch.setattr(settings, "DOMAIN_PROFILE", "test")
+    monkeypatch.setattr(settings, "DOMAIN_PROFILE_DIR", str(profile_root))
+    profile_module.get_profile.cache_clear()
+    yield profile_path, prompt_path, write_profile
+    profile_module.get_profile.cache_clear()
+
+
+def test_get_profile_reads_prompt_and_caches(profile_config):
+    profile = profile_module.get_profile()
+
+    assert profile.system_instruction == "System prompt"
+    assert profile_module.get_profile() is profile
+
+
+def test_get_profile_requires_existing_profile_directory(profile_config, monkeypatch, tmp_path):
+    monkeypatch.setattr(settings, "DOMAIN_PROFILE_DIR", str(tmp_path / "missing"))
+
+    with pytest.raises(RuntimeError, match="directory does not exist"):
+        profile_module.get_profile()
+
+
+@pytest.mark.parametrize("prompt_content", ["", "  \n"])
+def test_get_profile_rejects_empty_prompt(profile_config, prompt_content):
+    _, prompt_path, _ = profile_config
+    prompt_path.write_text(prompt_content, encoding="utf-8")
+
+    with pytest.raises(RuntimeError, match="prompt file is empty"):
+        profile_module.get_profile()
+
+
+def test_get_profile_rejects_missing_prompt_file(profile_config):
+    profile_path, _, write_profile = profile_config
+    write_profile(prompt_file="missing.md")
+
+    with pytest.raises(RuntimeError, match="prompt file does not exist"):
+        profile_module.get_profile()
+
+
+def test_get_profile_warns_when_emergency_keywords_are_empty(
+    profile_config, caplog
+):
+    profile_path, _, write_profile = profile_config
+    profile_data = yaml.safe_load(profile_path.read_text(encoding="utf-8"))
+    profile_data["emergency"]["keywords"] = []
+    profile_path.write_text(yaml.safe_dump(profile_data), encoding="utf-8")
+
+    with caplog.at_level(logging.WARNING, logger=profile_module.__name__):
+        profile_module.get_profile()
+
+    assert "has no emergency keywords" in caplog.text
+
+
+@pytest.mark.parametrize("reserved_field", ["answer", "sources", "urgency_flag", "notices"])
+def test_get_profile_rejects_core_answer_fields(profile_config, reserved_field):
+    profile_path, _, write_profile = profile_config
+    profile_data = yaml.safe_load(profile_path.read_text(encoding="utf-8"))
+    profile_data["answer_schema"] = {reserved_field: {"type": "string"}}
+    profile_path.write_text(yaml.safe_dump(profile_data), encoding="utf-8")
+
+    with pytest.raises(RuntimeError, match="reserved core field"):
+        profile_module.get_profile()

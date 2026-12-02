@@ -21,6 +21,8 @@ class EmergencyConfig(BaseModel):
 class MessagesConfig(BaseModel):
     no_context: str
     default_citation_source: str
+    retrieval_deadline_exceeded: str
+    retrieval_timeout: str
     disclaimer: str
     min_answer_chars: int = 10
 
