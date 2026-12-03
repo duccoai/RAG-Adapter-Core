@@ -1,8 +1,11 @@
+import importlib
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import UUID
 
 import pytest
+import yaml
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
@@ -10,6 +13,8 @@ from pydantic import SecretStr
 from api.v1 import chat as chat_api
 from app.core.config import settings
 from app.core.exceptions import AppBaseException, app_exception_handler
+from app.domain import profile as profile_module
+from app.domain import schema_factory
 from app.services import chat_memory
 
 CHAT_URL = "/api/v1/chat"
@@ -17,12 +22,137 @@ RESET_URL = f"{CHAT_URL}/memory/reset"
 API_KEY = "test-chat-api-key"
 
 
-@pytest.fixture
-def client():
+def _create_client():
     app = FastAPI()
     app.add_exception_handler(AppBaseException, app_exception_handler)
     app.include_router(chat_api.router, prefix="/api/v1")
     return TestClient(app)
+
+
+@pytest.fixture
+def client():
+    return _create_client()
+
+
+@pytest.fixture
+def configure_chat_profile(monkeypatch):
+    def configure(profile_name, profile_root):
+        monkeypatch.setattr(settings, "DOMAIN_PROFILE", profile_name)
+        monkeypatch.setattr(settings, "DOMAIN_PROFILE_DIR", str(profile_root))
+        profile_module.get_profile.cache_clear()
+        schema_factory.get_answer_model.cache_clear()
+        schema_factory.get_response_model.cache_clear()
+        importlib.reload(chat_api)
+
+    yield configure
+
+    monkeypatch.undo()
+    profile_module.get_profile.cache_clear()
+    schema_factory.get_answer_model.cache_clear()
+    schema_factory.get_response_model.cache_clear()
+    importlib.reload(chat_api)
+
+
+def test_medical_chat_response_keys_match_baseline(configure_chat_profile, monkeypatch):
+    domain_root = Path(__file__).resolve().parents[1] / "config" / "domains"
+    configure_chat_profile("medical", domain_root)
+    monkeypatch.setattr(settings, "CHAT_API_KEY", SecretStr(API_KEY))
+    monkeypatch.setattr(
+        chat_api,
+        "answer_with_memory",
+        AsyncMock(
+            return_value=SimpleNamespace(
+                answer="Answer",
+                recommended_dosage="Dose",
+                sources=["Source"],
+                disclaimer="Disclaimer",
+                urgency_flag=False,
+            )
+        ),
+    )
+    monkeypatch.setattr(chat_api, "save_chat_turn", AsyncMock())
+
+    with _create_client() as test_client:
+        response = test_client.post(
+            CHAT_URL,
+            headers={"X-API-Key": API_KEY},
+            json={"user_id": "user-1", "message": "question"},
+        )
+
+    assert response.status_code == 200
+    assert set(response.json()) == {
+        "reply",
+        "sources",
+        "disclaimer",
+        "recommended_dosage",
+        "urgency_flag",
+        "is_mock",
+    }
+
+
+def test_chat_without_dosage_or_profile_disclaimer_uses_notices(
+    configure_chat_profile, monkeypatch, tmp_path
+):
+    profile_root = tmp_path / "domains"
+    profile_dir = profile_root / "general"
+    profile_dir.mkdir(parents=True)
+    (profile_dir / "system.md").write_text("System prompt", encoding="utf-8")
+    (profile_dir / "profile.yaml").write_text(
+        yaml.safe_dump(
+            {
+                "name": "general",
+                "display_name": "General",
+                "vector_table": "general_documents",
+                "prompt_file": "system.md",
+                "emergency": {
+                    "keywords": [],
+                    "message": "Emergency",
+                    "source": "Emergency source",
+                },
+                "messages": {
+                    "no_context": "No context",
+                    "default_citation_source": "Source",
+                    "retrieval_deadline_exceeded": "Deadline exceeded",
+                    "retrieval_timeout": "Timed out",
+                    "disclaimer": "Profile fallback",
+                },
+                "labels": {
+                    "sources": "Sources:",
+                    "context": "Context:",
+                    "question": "Question:",
+                    "history": "History:",
+                },
+                "answer_schema": {},
+            }
+        ),
+        encoding="utf-8",
+    )
+    configure_chat_profile("general", profile_root)
+    monkeypatch.setattr(settings, "CHAT_API_KEY", SecretStr(API_KEY))
+    monkeypatch.setattr(
+        chat_api,
+        "answer_with_memory",
+        AsyncMock(
+            return_value=SimpleNamespace(
+                answer="Answer",
+                sources=[],
+                urgency_flag=False,
+                notices=["Notice one", "Notice two"],
+            )
+        ),
+    )
+    monkeypatch.setattr(chat_api, "save_chat_turn", AsyncMock())
+
+    with _create_client() as test_client:
+        response = test_client.post(
+            CHAT_URL,
+            headers={"X-API-Key": API_KEY},
+            json={"user_id": "user-1", "message": "question"},
+        )
+
+    assert response.status_code == 200
+    assert response.json()["disclaimer"] == "Notice one\nNotice two"
+    assert "recommended_dosage" not in response.json()
 
 
 def test_chat_rejects_missing_api_key(client, monkeypatch):
@@ -88,6 +218,7 @@ def test_chat_uses_http_namespaced_memory_key(client, monkeypatch):
     )
 
     assert response.status_code == 200
+    assert response.json()["recommended_dosage"] is None
     assert answer.await_args.kwargs["user_id"] == "http:telegram:1"
 
 

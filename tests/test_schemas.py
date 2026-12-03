@@ -79,6 +79,57 @@ def test_get_answer_model_caches_active_profile_model():
     assert first is second
 
 
+def test_build_response_model_adds_profile_fields_and_uses_base_disclaimer():
+    profile = _profile_for_schema()
+    profile.answer_schema["disclaimer"] = {
+        "type": "string",
+        "default": "Profile disclaimer",
+    }
+
+    model = schema_factory.build_response_model(profile)
+    response = model(reply="A valid answer.", recommended_dosage=None)
+
+    assert response.disclaimer == ""
+    assert set(response.model_dump()) == {
+        "reply",
+        "sources",
+        "disclaimer",
+        "urgency_flag",
+        "is_mock",
+        "recommended_dosage",
+    }
+
+
+def test_get_response_model_caches_active_profile_model():
+    first = schema_factory.get_response_model()
+    second = schema_factory.get_response_model()
+
+    assert first is second
+
+
+def test_response_extra_fields_returns_profile_fields_without_disclaimer():
+    assert schema_factory.response_extra_fields() == ("recommended_dosage",)
+
+
+@pytest.mark.parametrize(
+    ("result", "expected"),
+    [
+        (SimpleNamespace(disclaimer="Direct", notices=["Fallback"]), "Direct"),
+        (SimpleNamespace(disclaimer="", notices=["Fallback"]), ""),
+        (SimpleNamespace(disclaimer=None, notices=["Fallback"]), ""),
+        (SimpleNamespace(notices=["First", "", "Second"]), "First\nSecond"),
+    ],
+)
+def test_get_disclaimer_uses_notices_only_without_explicit_disclaimer(result, expected):
+    assert schema_factory.get_disclaimer(result) == expected
+
+
+def test_get_disclaimer_uses_profile_fallback_without_disclaimer_or_notices():
+    assert schema_factory.get_disclaimer(SimpleNamespace()) == (
+        get_profile().messages.disclaimer
+    )
+
+
 def test_medical_schema_alias_preserves_legacy_disclaimer_json():
     answer = MedicalResponseSchema(answer="A valid medical answer.")
 

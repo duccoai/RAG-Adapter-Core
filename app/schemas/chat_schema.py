@@ -8,7 +8,7 @@ class ChatRequest(BaseModel):
 
 
 
-class ChatResponse(BaseModel):
+class ChatResponseBase(BaseModel):
     reply: str = Field(..., description="Nội dung phản hồi từ hệ thống")
     sources: list[str] = Field(
         default_factory=list, description="Danh sách nguồn được trích dẫn"
@@ -16,11 +16,5 @@ class ChatResponse(BaseModel):
     disclaimer: str = Field(
         default="", description="Thông báo hoặc lưu ý do profile hiện tại cung cấp"
     )
-    recommended_dosage: str | None = Field(
-        default=None,
-        description="Trường tương thích ngược, chỉ có giá trị nếu profile hiện tại hỗ trợ",
-    )
     urgency_flag: bool = Field(default=False)
     is_mock: bool = Field(default=False)
-
-    
