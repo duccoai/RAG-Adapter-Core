@@ -4,7 +4,7 @@ from app.channels.base import ChannelAdapter, InboundMessage
 from app.channels.formatting import result_to_text, split_text
 from app.channels.messages import HINT_TEXT
 from app.channels.registry import get_adapter
-from app.schemas.medical import MedicalResponseSchema
+from app.schemas.answer import AnswerBase
 from app.services.chat_memory_service import answer_with_memory
 from app.services.inbound_queue import enqueue_if_new
 from app.services.rag_engine import check_input_guardrail
@@ -29,7 +29,7 @@ async def prepare_inbound(
     message: InboundMessage,
     *,
     persist_history: bool = True,
-) -> tuple[MedicalResponseSchema | None, list[str]]:
+) -> tuple[AnswerBase | None, list[str]]:
     adapter = get_adapter(message.channel)
     text = (message.text or "").strip()
     if not (TEXT_MIN_CHARS <= len(text) <= TEXT_MAX_CHARS):

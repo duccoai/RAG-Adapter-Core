@@ -1,5 +1,5 @@
 from app.domain.profile import get_profile
-from app.schemas.medical import MedicalResponseSchema
+from app.schemas.answer import AnswerBase
 
 # Thứ tự ưu tiên khi cắt: đoạn văn -> dòng -> khoảng trắng -> ký tự
 _SPLIT_SEPARATORS = ("\n\n", "\n", " ")
@@ -50,23 +50,38 @@ def _split_recursive(text: str, limit: int, separators: tuple[str, ...]) -> list
     return chunks
 
 
-def _build_sections(result: MedicalResponseSchema) -> list[str]:
+def _build_sections(result: AnswerBase) -> list[str]:
     labels = get_profile().labels
     sections = [result.answer.strip()]
 
-    if labels.dosage and result.recommended_dosage and result.recommended_dosage.strip():
-        sections.append(f"{labels.dosage} {result.recommended_dosage.strip()}")
+    recommended_dosage = getattr(result, "recommended_dosage", None)
+    if (
+        labels.dosage
+        and isinstance(recommended_dosage, str)
+        and recommended_dosage.strip()
+    ):
+        sections.append(f"{labels.dosage} {recommended_dosage.strip()}")
 
     # Chỉ lấy nguồn đã được kiểm chứng, bỏ trùng và bỏ mục rỗng, giữ thứ tự
     unique_sources = list(dict.fromkeys(s.strip() for s in result.sources if s and s.strip()))
     if unique_sources:
         sections.append(labels.sources + "\n" + "\n".join(f"- {s}" for s in unique_sources))
 
-    if result.disclaimer and result.disclaimer.strip():
-        sections.append(result.disclaimer.strip())
+    disclaimer = getattr(result, "disclaimer", None)
+    if isinstance(disclaimer, str):
+        if disclaimer.strip():
+            sections.append(disclaimer.strip())
+    else:
+        notices = getattr(result, "notices", [])
+        if isinstance(notices, list):
+            sections.extend(
+                notice.strip()
+                for notice in notices
+                if isinstance(notice, str) and notice.strip()
+            )
     return sections
 
 
-def result_to_text(result: MedicalResponseSchema) -> str:
+def result_to_text(result: AnswerBase) -> str:
     """Ghép answer, liều khuyến nghị, nguồn và disclaimer thành một văn bản."""
     return "\n\n".join(_build_sections(result))

@@ -1,9 +1,9 @@
 from app.channels.formatting import result_to_text, split_text
 from app.channels.messages import FALLBACK_TEXT, HINT_TEXT
-from app.schemas.medical import MedicalResponseSchema
+from app.schemas.answer import AnswerBase
 
 
-def format_zalo_reply(result: MedicalResponseSchema, limit: int) -> list[str]:
+def format_zalo_reply(result: AnswerBase, limit: int) -> list[str]:
     """Ghép answer, liều khuyến nghị, nguồn và disclaimer thành các tin <= limit ký tự.
 
     Thứ tự: answer -> recommended_dosage (nếu có) -> sources (nếu có) -> disclaimer.

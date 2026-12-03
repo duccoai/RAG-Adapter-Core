@@ -5,6 +5,7 @@ import pytest
 import app.channels.formatting as formatting
 from app.channels.formatting import result_to_text
 from app.domain.profile import get_profile
+from app.schemas.answer import AnswerBase
 from app.schemas.medical import MedicalResponseSchema
 from app.services.zalo_message import (
     format_zalo_reply,
@@ -171,3 +172,9 @@ def test_result_to_text_formats_sections_without_splitting():
         f"{labels.sources}\n- Tài liệu A\n- Tài liệu B\n\n"
         f"{DISCLAIMER}"
     )
+
+
+def test_format_supports_domain_neutral_answer_without_dosage_field():
+    result = AnswerBase(answer="General answer for another domain.", notices=["Notice"])
+
+    assert result_to_text(result) == "General answer for another domain.\n\nNotice"

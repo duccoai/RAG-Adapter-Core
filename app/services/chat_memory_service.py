@@ -3,7 +3,8 @@ import logging
 
 from app.core.config import settings
 from app.db.redis_cache import get_redis
-from app.schemas.medical import MedicalResponseSchema
+from app.domain.schema_factory import get_answer_model
+from app.schemas.answer import AnswerBase
 from app.services.chat_memory import append_turn, load_history
 from app.services.rag_engine import answer_medical_query, check_input_guardrail
 
@@ -16,16 +17,16 @@ def _cache_key(query: str, category: str | None, top_k: int) -> str:
     return f"{settings.REDIS_KEY_PREFIX}:cache:answer:{digest}"
 
 
-async def _get_cached(key: str) -> MedicalResponseSchema | None:
+async def _get_cached(key: str) -> AnswerBase | None:
     try:
         raw = await get_redis().get(key)
     except Exception as exc:  # noqa: BLE001
         logger.warning("Không đọc được cache: %s", exc)
         return None
-    return MedicalResponseSchema.model_validate_json(raw) if raw else None
+    return get_answer_model().model_validate_json(raw) if raw else None
 
 
-async def _set_cached(key: str, result: MedicalResponseSchema) -> None:
+async def _set_cached(key: str, result: AnswerBase) -> None:
     try:
         await get_redis().set(key, result.model_dump_json(), ex=settings.REDIS_CACHE_TTL_SECONDS)
     except Exception as exc:  # noqa: BLE001
@@ -39,7 +40,7 @@ async def answer_with_memory(
     top_k: int = 3,
     similarity_threshold: float = 0.5,
     persist_history: bool = True,
-) -> MedicalResponseSchema:
+) -> AnswerBase:
     """Điều phối guardrail, memory, cache và RAG; callers may defer history persistence."""
     emergency = check_input_guardrail(message)
     if emergency:
