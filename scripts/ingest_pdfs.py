@@ -16,6 +16,7 @@ from app.db.pgvector_store import (
     close_db_pool,
     init_vector_db,
 )
+from app.domain.profile import get_profile
 from app.services.ingestion import extract_and_chunk_pdf
 from app.services.rag_engine import (
     replace_document_source,
@@ -50,7 +51,7 @@ def normalize_vietnamese_pdf_artifacts(text: str) -> str:
 
 async def _ingest_one_file(
     pdf_path: Path,
-    default_category: str,
+    default_category: str | None,
     chunk_size: int,
     chunk_overlap: int,
 ) -> FileIngestResult:
@@ -124,10 +125,13 @@ def _print_report(results: list[FileIngestResult], total_time: float) -> None:
 
 
 async def run_ingestion_pipeline(
-    default_category: str = "tu_van_nha_thuoc",
+    default_category: str | None = None,
     chunk_size: int = 600,
     chunk_overlap: int = 100,
 ) -> list[FileIngestResult]:
+    if default_category is None:
+        default_category = get_profile().default_category
+
     if not RAW_PDF_DIR.exists():
         print(f"❌ Không tìm thấy thư mục: {RAW_PDF_DIR.resolve()}")
         return []
@@ -195,6 +199,7 @@ if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     parser = argparse.ArgumentParser(description="Nạp PDF vào PostgreSQL/pgvector.")
     parser.add_argument("--database", help="Tên database PostgreSQL cần nạp.")
+    parser.add_argument("--category", help="Category gắn cho các PDF (mặc định lấy từ domain profile).")
     parser.add_argument("--chunk-size", type=int, default=600)
     parser.add_argument("--chunk-overlap", type=int, default=100)
     args = parser.parse_args()
@@ -209,6 +214,7 @@ if __name__ == "__main__":
         settings.POSTGRES_DB = args.database
     run_results = asyncio.run(
         run_ingestion_pipeline(
+            default_category=args.category,
             chunk_size=args.chunk_size,
             chunk_overlap=args.chunk_overlap,
         )
