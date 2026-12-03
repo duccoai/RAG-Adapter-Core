@@ -123,7 +123,7 @@ def test_redis_failure_still_returns_answer(monkeypatch):
     monkeypatch.setattr(chat_memory, "get_redis", _broken_redis)
     monkeypatch.setattr(chat_memory_service, "get_redis", _broken_redis)
     rag_mock = AsyncMock(return_value=_answer(text="Kết quả RAG"))
-    monkeypatch.setattr(chat_memory_service, "answer_medical_query", rag_mock)
+    monkeypatch.setattr(chat_memory_service, "answer_query", rag_mock)
 
     result = _run(answer_with_memory(USER, QUESTION))
 
@@ -136,7 +136,7 @@ def test_identical_question_without_history_hits_cache(monkeypatch):
     rag_mock = AsyncMock(return_value=_answer(text="Đáp án cache"))
     load_recent_chat_turns = AsyncMock(return_value=[])
     delete_chat_turns = AsyncMock()
-    monkeypatch.setattr(chat_memory_service, "answer_medical_query", rag_mock)
+    monkeypatch.setattr(chat_memory_service, "answer_query", rag_mock)
     monkeypatch.setattr(chat_memory, "load_recent_chat_turns", load_recent_chat_turns)
     monkeypatch.setattr(chat_memory, "delete_chat_turns", delete_chat_turns)
 
@@ -158,7 +158,7 @@ def test_identical_question_without_history_hits_cache(monkeypatch):
 # Ca 7: câu hỏi cấp cứu trả cảnh báo, không gọi RAG, không tạo khóa cache hay memory
 def test_emergency_returns_warning_without_caching_or_memory(monkeypatch):
     rag_mock = AsyncMock(return_value=_answer())
-    monkeypatch.setattr(chat_memory_service, "answer_medical_query", rag_mock)
+    monkeypatch.setattr(chat_memory_service, "answer_query", rag_mock)
 
     result = _run(answer_with_memory(USER, "Bệnh nhân đang bị co giật"))
 
@@ -174,7 +174,7 @@ def test_emergency_returns_warning_without_caching_or_memory(monkeypatch):
 # Ca 8: có history thì không đọc và không ghi cache
 def test_history_present_skips_cache_read_and_write(monkeypatch):
     rag_mock = AsyncMock(return_value=_answer(text="Trả lời có ngữ cảnh"))
-    monkeypatch.setattr(chat_memory_service, "answer_medical_query", rag_mock)
+    monkeypatch.setattr(chat_memory_service, "answer_query", rag_mock)
     sentinel = _answer(text="Câu trả lời cũ lấy từ cache, không được dùng khi có ngữ cảnh hội thoại.").model_dump_json()
     cache_key = chat_memory_service._cache_key(QUESTION, None, 3)
 
@@ -199,7 +199,7 @@ def test_returned_sources_are_limited_to_retrieved_documents(monkeypatch):
     matches = [
         {"content": "Nội dung tài liệu A", "similarity": 0.9, "metadata": {"source": "Doc A"}},
     ]
-    monkeypatch.setattr(rag_engine, "retrieve_medical_contexts", AsyncMock(return_value=matches))
+    monkeypatch.setattr(rag_engine, "retrieve_contexts", AsyncMock(return_value=matches))
     monkeypatch.setattr(
         rag_engine,
         "_call_gemini",

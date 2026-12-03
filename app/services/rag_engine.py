@@ -24,7 +24,7 @@ from app.core.exceptions import (
 )
 from app.domain.profile import get_profile
 from app.domain.schema_factory import get_answer_model
-from app.schemas.medical import MedicalResponseSchema
+from app.schemas.answer import AnswerBase
 from app.db.pgvector_store import (
     insert_chunks_with_embeddings,
     replace_source_chunks,
@@ -54,12 +54,12 @@ MAX_MODEL_ATTEMPTS = 2
 RETRY_BACKOFF_MAX_SECONDS = 0.5
 
 # Lớp bảo vệ 1: lọc từ khóa cấp cứu để trả cảnh báo ngay, không tốn token gọi AI
-def check_input_guardrail(query: str) -> MedicalResponseSchema | None:
+def check_input_guardrail(query: str) -> AnswerBase | None:
     """Chặn ngay các tình huống cấp cứu trước khi gọi LLM"""
     profile = get_profile()
     query_lower = query.lower()
     if any(keyword in query_lower for keyword in profile.emergency.keywords):
-        return MedicalResponseSchema(
+        return get_answer_model()(
             answer=profile.emergency.message,
             sources=[profile.emergency.source],
             urgency_flag=True,
@@ -67,9 +67,9 @@ def check_input_guardrail(query: str) -> MedicalResponseSchema | None:
     return None
 
 
-# Gọi một model Gemini cụ thể và parse kết quả về MedicalResponseSchema.
+# Gọi một model Gemini cụ thể và parse kết quả về AnswerBase.
 # Lỗi APIError được ném nguyên để tầng gọi quyết định có fallback hay không.
-async def _call_gemini(model: str, full_prompt: str) -> MedicalResponseSchema:
+async def _call_gemini(model: str, full_prompt: str) -> AnswerBase:
     answer_model = get_answer_model()
     response = await client.aio.models.generate_content(
         model=model,
@@ -125,7 +125,7 @@ def _is_retryable_gemini_error(exc: BaseException) -> bool:
 async def _call_gemini_with_retry(
     model: str,
     full_prompt: str,
-) -> MedicalResponseSchema:
+) -> AnswerBase:
     async for attempt in AsyncRetrying(
         retry=retry_if_exception(_is_retryable_gemini_error),
         stop=stop_after_attempt(MAX_MODEL_ATTEMPTS),
@@ -178,7 +178,7 @@ async def replace_document_source(source: str, chunks: list[dict]) -> tuple[int,
     return await replace_source_chunks(source=source, chunks=chunks, embeddings=vectors)
 
 
-async def retrieve_medical_contexts(
+async def retrieve_contexts(
     query: str,
     top_k: int = 3,
     similarity_threshold: float = 0.5,
@@ -212,14 +212,14 @@ async def retrieve_medical_contexts(
             get_profile().messages.retrieval_timeout.format(timeout=timeout)
         ) from exc
 
-# Hàm điều phối chính: ghép context vào prompt và trả về câu trả lời đúng cấu trúc MedicalResponseSchema.
-async def generate_medical_answer(
+# Hàm điều phối chính: ghép context vào prompt và trả về câu trả lời đúng cấu trúc AnswerBase.
+async def generate_answer(
     query: str,
     retrieved_contexts: list[str],
     source_index: dict[str, str] | None = None,
     deadline: float | None = None,
     history: list[dict[str, str]] | None = None,
-) -> MedicalResponseSchema:
+) -> AnswerBase:
     """source_index: map từ khóa chuẩn hóa -> trích dẫn chuẩn (sinh từ metadata). Dùng để kiểm chứng sources của LLM.
     deadline: thời điểm kết thúc tổng (time.monotonic). Mỗi model chỉ được dùng tối đa phần thời gian còn lại."""
 
@@ -392,13 +392,13 @@ def _format_retrieved_contexts(matches: list[dict]) -> list[str]:
 
 
 # Hàm điều phối trọn luồng hỏi - đáp RAG: Guardrail -> Tìm vector -> Chặn nếu rỗng -> Ghép ngữ cảnh & gọi LLM
-async def answer_medical_query(
+async def answer_query(
     query: str,
     top_k: int = 3,
     similarity_threshold: float = 0.5,
     category_filter: str | None = None,
     history: list[dict[str, str]] | None = None,
-) -> MedicalResponseSchema:
+) -> AnswerBase:
     """Pipeline RAG hoàn chỉnh: Guardrail -> Retrieve pgvector -> Format Context -> Generate LLM.
     Toàn bộ pipeline (trừ guardrail) nằm trong deadline tổng settings.ANSWER_TOTAL_TIMEOUT."""
     # Bước 1: Kiểm tra từ khóa cấp cứu ngay từ đầu (0ms DB, 0 token LLM)
@@ -408,8 +408,8 @@ async def answer_medical_query(
 
     deadline = time.monotonic() + settings.ANSWER_TOTAL_TIMEOUT
 
-    # Bước 2: Nhúng câu hỏi và truy vấn các đoạn tài liệu y tế liên quan nhất từ PostgreSQL
-    matches = await retrieve_medical_contexts(
+    # Bước 2: Nhúng câu hỏi và truy vấn các đoạn tài liệu liên quan nhất từ PostgreSQL
+    matches = await retrieve_contexts(
         query=query,
         top_k=top_k,
         similarity_threshold=similarity_threshold,
@@ -419,7 +419,7 @@ async def answer_medical_query(
 
     # Bước 3: Nếu không có chunk nào đạt ngưỡng tương đồng thì từ chối lịch sự, không gọi LLM đoán mò
     if not matches:
-        return MedicalResponseSchema(
+        return get_answer_model()(
             answer=get_profile().messages.no_context,
             sources=[],
             urgency_flag=False,
@@ -427,7 +427,7 @@ async def answer_medical_query(
 
     # Bước 4: Chuẩn hóa context kèm thông tin nguồn rồi gọi hàm sinh câu trả lời có cấu trúc
     formatted_contexts = _format_retrieved_contexts(matches)
-    return await generate_medical_answer(
+    return await generate_answer(
         query=query,
         retrieved_contexts=formatted_contexts,
         source_index=_build_source_index(matches),

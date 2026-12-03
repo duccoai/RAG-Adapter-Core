@@ -17,7 +17,7 @@ from app.services import embedding as embedding_service
 from app.services.embedding import embed_documents, set_genai_client
 from app.services.rag_engine import (
     ingest_document_chunks,
-    retrieve_medical_contexts,
+    retrieve_contexts,
 )
 
 
@@ -178,7 +178,7 @@ async def test_rag_ingest_and_retrieve_integration():
         assert inserted == 2
 
         # 2. Truy xuất dữ liệu thông qua tầng điều phối rag_engine kèm bộ lọc category
-        results = await retrieve_medical_contexts(
+        results = await retrieve_contexts(
             query="Liều dùng paracetamol cho trẻ em bị sốt",
             top_k=1,
             category_filter="dược lý",

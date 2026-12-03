@@ -32,7 +32,7 @@ async def test_failed_file_does_not_stop_remaining_files(tmp_path, monkeypatch):
 
     replace_mock = AsyncMock(side_effect=fake_replace)
     monkeypatch.setattr(ingest_pdfs, "replace_document_source", replace_mock)
-    monkeypatch.setattr(ingest_pdfs, "retrieve_medical_contexts", AsyncMock(return_value=[]))
+    monkeypatch.setattr(ingest_pdfs, "retrieve_contexts", AsyncMock(return_value=[]))
 
     results = await ingest_pdfs.run_ingestion_pipeline(chunk_size=400, chunk_overlap=50)
 
@@ -83,7 +83,7 @@ async def test_ingestion_uses_profile_category_or_explicit_override(
     monkeypatch.setattr(ingest_pdfs, "extract_and_chunk_pdf", _fake_chunks)
     replace_mock = AsyncMock(return_value=(0, 1))
     monkeypatch.setattr(ingest_pdfs, "replace_document_source", replace_mock)
-    monkeypatch.setattr(ingest_pdfs, "retrieve_medical_contexts", AsyncMock(return_value=[]))
+    monkeypatch.setattr(ingest_pdfs, "retrieve_contexts", AsyncMock(return_value=[]))
     profile_mock = Mock(return_value=Mock(default_category="profile-category"))
     monkeypatch.setattr(ingest_pdfs, "get_profile", profile_mock)
 

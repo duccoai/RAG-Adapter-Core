@@ -70,7 +70,7 @@ def test_falls_back_to_next_model_on_overload(code, instant_retry_sleep):
         side_effect=[_api_error(code), _api_error(code), _ok_response()]
     )
     with patch.object(rag_engine.client.aio.models, "generate_content", mock_generate):
-        result = asyncio.run(rag_engine.generate_medical_answer("đau đầu", ["ctx"]))
+        result = asyncio.run(rag_engine.generate_answer("đau đầu", ["ctx"]))
 
     assert result.answer.startswith("Nên nghỉ ngơi")
     models_called = [c.kwargs["model"] for c in mock_generate.call_args_list]
@@ -87,7 +87,7 @@ def test_raises_when_all_models_overloaded(instant_retry_sleep):
     )
     with patch.object(rag_engine.client.aio.models, "generate_content", mock_generate):
         with pytest.raises(TransientServiceException):
-            asyncio.run(rag_engine.generate_medical_answer("đau đầu", ["ctx"]))
+            asyncio.run(rag_engine.generate_answer("đau đầu", ["ctx"]))
 
     assert mock_generate.call_count == len(rag_engine.LLM_MODELS) * 2
 
@@ -97,7 +97,7 @@ def test_raises_non_retryable_error_for_permanent_api_errors(code):
     mock_generate = AsyncMock(side_effect=[_api_error(code), _ok_response()])
     with patch.object(rag_engine.client.aio.models, "generate_content", mock_generate):
         with pytest.raises(NonRetryableError):
-            asyncio.run(rag_engine.generate_medical_answer("đau đầu", ["ctx"]))
+            asyncio.run(rag_engine.generate_answer("đau đầu", ["ctx"]))
 
     assert mock_generate.call_count == 1
 
@@ -105,7 +105,7 @@ def test_raises_non_retryable_error_for_permanent_api_errors(code):
 def test_rate_limit_falls_back_without_retrying_same_model():
     mock_generate = AsyncMock(side_effect=[_api_error(429), _ok_response()])
     with patch.object(rag_engine.client.aio.models, "generate_content", mock_generate):
-        result = asyncio.run(rag_engine.generate_medical_answer("đau đầu", ["ctx"]))
+        result = asyncio.run(rag_engine.generate_answer("đau đầu", ["ctx"]))
 
     assert result.answer.startswith("Nên nghỉ ngơi")
     models_called = [c.kwargs["model"] for c in mock_generate.call_args_list]
@@ -117,7 +117,7 @@ def test_invalid_response_schema_raises_non_retryable_error():
     mock_generate = AsyncMock(return_value=response)
     with patch.object(rag_engine.client.aio.models, "generate_content", mock_generate):
         with pytest.raises(NonRetryableError):
-            asyncio.run(rag_engine.generate_medical_answer("đau đầu", ["ctx"]))
+            asyncio.run(rag_engine.generate_answer("đau đầu", ["ctx"]))
 
     assert mock_generate.call_count == 1
 
@@ -138,7 +138,7 @@ def test_falls_back_to_next_model_on_transport_error(
         ]
     )
     with patch.object(rag_engine.client.aio.models, "generate_content", mock_generate):
-        result = asyncio.run(rag_engine.generate_medical_answer("đau đầu", ["ctx"]))
+        result = asyncio.run(rag_engine.generate_answer("đau đầu", ["ctx"]))
 
     assert result.answer.startswith("Nên nghỉ ngơi")
     models_called = [c.kwargs["model"] for c in mock_generate.call_args_list]
@@ -156,7 +156,7 @@ def test_raises_retryable_error_when_all_models_time_out(instant_retry_sleep):
     )
     with patch.object(rag_engine.client.aio.models, "generate_content", mock_generate):
         with pytest.raises(TransientServiceException):
-            asyncio.run(rag_engine.generate_medical_answer("đau đầu", ["ctx"]))
+            asyncio.run(rag_engine.generate_answer("đau đầu", ["ctx"]))
 
     assert mock_generate.call_count == len(rag_engine.LLM_MODELS) * 2
 

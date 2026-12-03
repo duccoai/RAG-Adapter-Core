@@ -1,0 +1,44 @@
+name: technical_support_example
+display_name: Technical Support Assistant
+vector_table: support_documents
+default_category: technical_support
+prompt_file: prompts/system.md
+
+emergency:
+  keywords:
+    - mất dữ liệu
+    - xóa nhầm dữ liệu
+    - không truy cập được tài khoản
+  message: >-
+    Cảnh báo ưu tiên: Yêu cầu có thể liên quan đến mất dữ liệu hoặc mất quyền truy cập.
+    Vui lòng dừng các thao tác ghi đè và chuyển sự cố cho bộ phận hỗ trợ kỹ thuật.
+  source: "Quy trình tiếp nhận và khôi phục sự cố dữ liệu của bộ phận hỗ trợ kỹ thuật"
+
+messages:
+  no_context: "Chưa tìm thấy hướng dẫn phù hợp trong tài liệu hỗ trợ hiện có."
+  default_citation_source: "Tài liệu hỗ trợ kỹ thuật"
+  retrieval_deadline_exceeded: "Đã hết thời gian chờ khi tìm hướng dẫn hỗ trợ."
+  retrieval_timeout: "Tìm hướng dẫn hỗ trợ quá thời gian cho phép ({timeout:.1f}s)."
+  disclaimer: >-
+    Kiểm tra tác động và bản sao lưu trước khi thực hiện thao tác có thể thay đổi hoặc xóa dữ liệu.
+  min_answer_chars: 10
+
+labels:
+  sources: "Tài liệu tham khảo:"
+  context: "Nội dung tài liệu:"
+  question: "Yêu cầu hỗ trợ:"
+  history: "Lịch sử trao đổi gần đây:"
+
+answer_schema:
+  priority_level:
+    type: string
+    default: normal
+    description: "Mức ưu tiên xử lý: low, normal, high hoặc critical."
+  resolution_steps:
+    type: list[string]
+    default: []
+    description: "Các bước xử lý được hỗ trợ bởi tài liệu truy xuất."
+
+channel_fields:
+  - field: priority_level
+    label: "Mức độ ưu tiên:"

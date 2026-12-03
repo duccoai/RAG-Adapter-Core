@@ -8,7 +8,7 @@ from app.domain.schema_factory import get_answer_model
 from app.schemas import answer as answer_schema
 from app.schemas.answer import AnswerBase
 from app.services.chat_memory import append_turn, load_history
-from app.services.rag_engine import answer_medical_query, check_input_guardrail
+from app.services.rag_engine import answer_query, check_input_guardrail
 
 logger = logging.getLogger(__name__)
 
@@ -59,7 +59,7 @@ async def answer_with_memory(
         if cached is not None:
             return cached
 
-    result = await answer_medical_query(
+    result = await answer_query(
         query=message,
         top_k=top_k,
         similarity_threshold=similarity_threshold,
