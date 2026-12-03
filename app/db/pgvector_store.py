@@ -1,12 +1,19 @@
 import json
 import asyncpg
 from pgvector.asyncpg import register_vector
-from app.core.config import settings
+from app.core.config import settings, validate_sql_identifier
 from app.core.exceptions import AppBaseException
 
 # TẦNG 1 - BIẾN DÙNG CHUNG CỦA LỚP LƯU TRỮ VECTOR
 # Giữ 1 Connection Pool dùng chung cho toàn bộ thao tác DB để không phải mở/đóng kết nối liên tục
 _pool: asyncpg.Pool | None = None
+
+
+def _get_table_and_indexes() -> tuple[str, str, str]:
+    table_name = validate_sql_identifier(settings.vector_table_name)
+    chunk_key_idx = validate_sql_identifier(f"idx_{table_name}_chunk_key")
+    hnsw_idx = validate_sql_identifier(f"idx_{table_name}_embedding_hnsw")
+    return table_name, chunk_key_idx, hnsw_idx
 
 
 # TẦNG 2 - QUẢN LÝ KẾT NỐI & POOL POSTGRESQL
@@ -46,7 +53,9 @@ async def close_db_pool() -> None:
 # TẦNG 3 - KHỞI TẠO SCHEMA & INDEX TRONG VECTOR DB
 # Hàm chuẩn bị môi trường DB lần đầu: bật extension vector, tạo bảng, thêm cột/index chống trùng và tạo index HNSW
 async def init_vector_db() -> None:
-    """Khởi tạo extension vector, bảng medical_documents và chỉ mục HNSW"""
+    """Khởi tạo extension vector, bảng lưu trữ và chỉ mục HNSW"""
+    table_name, chunk_key_idx, hnsw_idx = _get_table_and_indexes()
+
     # Mở 1 kết nối lẻ trước để tạo extension vector (tránh xung đột khi pool đăng ký kiểu vector)
     raw_conn = await asyncpg.connect(_get_asyncpg_dsn())
     try:
@@ -59,7 +68,7 @@ async def init_vector_db() -> None:
     async with pool.acquire() as conn:
         await conn.execute(
             f"""
-            CREATE TABLE IF NOT EXISTS medical_documents (
+            CREATE TABLE IF NOT EXISTS {table_name} (
                 id BIGSERIAL PRIMARY KEY,
                 content TEXT NOT NULL,
                 metadata JSONB NOT NULL,
@@ -70,20 +79,20 @@ async def init_vector_db() -> None:
 
         # chunk_key = "<source>:<chunk_index>" giúp chạy lại script upsert đúng bản ghi, không nhân đôi dữ liệu
         await conn.execute(
-            "ALTER TABLE medical_documents ADD COLUMN IF NOT EXISTS chunk_key TEXT;"
+            f"ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS chunk_key TEXT;"
         )
         await conn.execute(
-            """
-            CREATE UNIQUE INDEX IF NOT EXISTS idx_medical_documents_chunk_key
-            ON medical_documents (chunk_key);
+            f"""
+            CREATE UNIQUE INDEX IF NOT EXISTS {chunk_key_idx}
+            ON {table_name} (chunk_key);
             """
         )
 
         # Tạo chỉ mục HNSW dùng khoảng cách cosine (vector_cosine_ops) để tìm vector nhanh trên tập dữ liệu lớn
         await conn.execute(
-            """
-            CREATE INDEX IF NOT EXISTS idx_medical_documents_embedding_hnsw
-            ON medical_documents
+            f"""
+            CREATE INDEX IF NOT EXISTS {hnsw_idx}
+            ON {table_name}
             USING hnsw (embedding vector_cosine_ops)
             WITH (m = 16, ef_construction = 64);
             """
@@ -92,7 +101,7 @@ async def init_vector_db() -> None:
 
 # TẦNG 4 - GHI / UPSERT DỮ LIỆU VECTOR VÀO DB (LUỒNG NẠP OFFLINE)
 _UPSERT_CHUNK_SQL = """
-    INSERT INTO medical_documents (content, metadata, embedding, chunk_key)
+    INSERT INTO {table_name} (content, metadata, embedding, chunk_key)
     VALUES ($1, $2::jsonb, $3, $4)
     ON CONFLICT (chunk_key) DO UPDATE SET
         content = EXCLUDED.content,
@@ -131,6 +140,8 @@ async def insert_chunks_with_embeddings(
             status_code=400,
         )
 
+    table_name, _, _ = _get_table_and_indexes()
+    upsert_chunk_sql = _UPSERT_CHUNK_SQL.format(table_name=table_name)
     pool = await get_db_pool()
     inserted_count = 0
 
@@ -143,7 +154,7 @@ async def insert_chunks_with_embeddings(
 
         # Mượn 1 kết nối từ pool và thực thi upsert: trùng chunk_key thì cập nhật lại nội dung/metadata/vector
         async with pool.acquire() as conn:
-            await conn.executemany(_UPSERT_CHUNK_SQL, records)
+            await conn.executemany(upsert_chunk_sql, records)
         inserted_count += len(records)
 
     return inserted_count
@@ -174,17 +185,21 @@ async def replace_source_chunks(
 
     # Chuẩn bị toàn bộ bản ghi trước khi mở transaction để lỗi dữ liệu xảy ra sớm, không ảnh hưởng DB
     records = _build_chunk_records(chunks, embeddings)
+    table_name, _, _ = _get_table_and_indexes()
+    upsert_chunk_sql = _UPSERT_CHUNK_SQL.format(table_name=table_name)
     pool = await get_db_pool()
 
     async with pool.acquire() as conn:
         # Xóa và ghi cùng một connection, cùng một transaction: hoặc thành công toàn bộ, hoặc không thay đổi gì
         async with conn.transaction():
             delete_status = await conn.execute(
-                "DELETE FROM medical_documents WHERE metadata->>'source' = $1;",
+                f"DELETE FROM {table_name} WHERE metadata->>'source' = $1;",
                 source,
             )
             for i in range(0, len(records), db_batch_size):
-                await conn.executemany(_UPSERT_CHUNK_SQL, records[i : i + db_batch_size])
+                await conn.executemany(
+                    upsert_chunk_sql, records[i : i + db_batch_size]
+                )
 
     deleted_count = int(delete_status.split()[-1])
     return deleted_count, len(records)
@@ -199,6 +214,7 @@ async def search_similar_vectors(
     category_filter: str | None = None,
 ) -> list[dict]:
     """Tìm top_k bản ghi gần nhất với query_vector sử dụng HNSW Index & bộ lọc JSONB"""
+    table_name, _, _ = _get_table_and_indexes()
     pool = await get_db_pool()
 
     async with pool.acquire() as conn:
@@ -214,9 +230,9 @@ async def search_similar_vectors(
                     content,
                     metadata,
                     1 - (embedding <=> $1) AS similarity
-                FROM medical_documents
+                FROM {table_name}
                 WHERE 1 - (embedding <=> $1) >= $2
-            """
+            """.format(table_name=table_name)
             params: list = [query_vector, similarity_threshold]  # Truyền trực tiếp list[float]
 
             # Nếu có lọc theo category trong JSONB metadata thì nối thêm điều kiện WHERE an toàn theo tham số
