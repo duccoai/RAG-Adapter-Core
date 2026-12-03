@@ -39,3 +39,6 @@ answer_schema:                         # Trường bổ sung ngoài lõi (answer
     type: string | null
     default: null
     description: Liều dùng khuyến nghị trích xuất từ tài liệu (nếu có)
+  disclaimer:
+    type: string
+    description: Lời cảnh báo miễn trừ trách nhiệm y khoa

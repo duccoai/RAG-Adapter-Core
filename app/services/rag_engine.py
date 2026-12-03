@@ -23,6 +23,7 @@ from app.core.exceptions import (
     TransientServiceException,
 )
 from app.domain.profile import get_profile
+from app.domain.schema_factory import get_answer_model
 from app.schemas.medical import MedicalResponseSchema
 from app.db.pgvector_store import (
     insert_chunks_with_embeddings,
@@ -74,25 +75,26 @@ def check_input_guardrail(query: str) -> MedicalResponseSchema | None:
 # Gọi một model Gemini cụ thể và parse kết quả về MedicalResponseSchema.
 # Lỗi APIError được ném nguyên để tầng gọi quyết định có fallback hay không.
 async def _call_gemini(model: str, full_prompt: str) -> MedicalResponseSchema:
+    answer_model = get_answer_model()
     response = await client.aio.models.generate_content(
         model=model,
         contents=full_prompt,
         config=types.GenerateContentConfig(
             system_instruction=get_profile().system_instruction,
             response_mime_type="application/json",
-            response_schema=MedicalResponseSchema,
+            response_schema=answer_model,
             thinking_config=types.ThinkingConfig(thinking_level="low"),
         ),
     )
     # Ưu tiên response.parsed (đã được SDK map sang Pydantic), fallback sang parse JSON thô
-    if isinstance(response.parsed, MedicalResponseSchema):
+    if isinstance(response.parsed, answer_model):
         return response.parsed
     if not response.text:
         raise NonRetryableError(
             "Gemini trả về nội dung rỗng hoặc không đúng schema."
         )
     try:
-        return MedicalResponseSchema.model_validate_json(response.text)
+        return answer_model.model_validate_json(response.text)
     except ValidationError as exc:
         raise NonRetryableError(
             "Gemini trả về nội dung không đúng schema."
