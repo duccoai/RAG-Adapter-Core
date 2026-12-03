@@ -35,6 +35,11 @@ class LabelsConfig(BaseModel):
     history: str
 
 
+class ChannelField(BaseModel):
+    field: str
+    label: str
+
+
 class DomainProfile(BaseModel):
     name: str
     display_name: str
@@ -45,6 +50,7 @@ class DomainProfile(BaseModel):
     messages: MessagesConfig
     labels: LabelsConfig
     answer_schema: dict[str, dict]    # Spec trường bổ sung, dùng bởi schema_factory
+    channel_fields: list[ChannelField] = Field(default_factory=list)
 
 
 @lru_cache(maxsize=1)
@@ -82,6 +88,16 @@ def get_profile() -> DomainProfile:
     profile_data["system_instruction"] = system_instruction
     profile_data.pop("prompt_file")
     profile = DomainProfile.model_validate(profile_data)
+
+    missing_channel_fields = {
+        item.field for item in profile.channel_fields
+        if item.field not in profile.answer_schema
+    }
+    if missing_channel_fields:
+        names = ", ".join(sorted(missing_channel_fields))
+        raise RuntimeError(
+            f"Domain channel_fields reference fields missing from answer_schema: {names}"
+        )
 
     duplicates = _CORE_ANSWER_FIELDS.intersection(profile.answer_schema)
     if duplicates:

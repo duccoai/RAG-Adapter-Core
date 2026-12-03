@@ -53,7 +53,31 @@ def test_get_profile_reads_prompt_and_caches(profile_config):
     profile = profile_module.get_profile()
 
     assert profile.system_instruction == "System prompt"
+    assert profile.channel_fields == []
     assert profile_module.get_profile() is profile
+
+
+def test_get_profile_reads_channel_fields(profile_config):
+    _, _, write_profile = profile_config
+    write_profile(
+        channel_fields=[{"field": "extra_field", "label": "Extra field:"}]
+    )
+
+    profile = profile_module.get_profile()
+
+    assert profile.channel_fields == [
+        profile_module.ChannelField(field="extra_field", label="Extra field:")
+    ]
+
+
+def test_get_profile_rejects_channel_fields_missing_from_answer_schema(profile_config):
+    _, _, write_profile = profile_config
+    write_profile(
+        channel_fields=[{"field": "missing_field", "label": "Missing field:"}]
+    )
+
+    with pytest.raises(RuntimeError, match="missing from answer_schema: missing_field"):
+        profile_module.get_profile()
 
 
 def test_get_profile_requires_existing_profile_directory(profile_config, monkeypatch, tmp_path):

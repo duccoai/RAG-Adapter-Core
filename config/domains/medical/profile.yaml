@@ -42,3 +42,7 @@ answer_schema:                         # Trường bổ sung ngoài lõi (answer
   disclaimer:
     type: string
     description: Lời cảnh báo miễn trừ trách nhiệm y khoa
+
+channel_fields:
+  - field: recommended_dosage
+    label: "Liều khuyến nghị:"
