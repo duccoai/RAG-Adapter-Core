@@ -19,7 +19,3 @@ class AnswerBase(BaseModel):
                 f"Answer must contain at least {min_chars} non-whitespace characters."
             )
         return answer
-    answer: str
-    sources: list[str] = Field(default_factory=list)
-    urgency_flag: bool = False
-    notices: list[str] = Field(default_factory=list)   # Ví dụ: disclaimer đã render
