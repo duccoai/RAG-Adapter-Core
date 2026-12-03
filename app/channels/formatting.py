@@ -1,8 +1,19 @@
-from app.domain.profile import get_profile
-from app.schemas.answer import AnswerBase
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from app.domain.profile import DomainProfile
+    from app.schemas.answer import AnswerBase
 
 # Thứ tự ưu tiên khi cắt: đoạn văn -> dòng -> khoảng trắng -> ký tự
 _SPLIT_SEPARATORS = ("\n\n", "\n", " ")
+
+
+def get_profile() -> DomainProfile:
+    from app.domain.profile import get_profile as load_profile
+
+    return load_profile()
 
 
 def split_text(text: str, limit: int) -> list[str]:
