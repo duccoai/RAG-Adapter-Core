@@ -3,7 +3,12 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from google.genai import errors as genai_errors
 from app.core.config import settings
-from app.db.pgvector_store import close_db_pool, get_db_pool, init_vector_db
+from app.db.pgvector_store import (
+    _get_table_and_indexes,
+    close_db_pool,
+    get_db_pool,
+    init_vector_db,
+)
 from tenacity import wait_fixed
 from app.services import embedding as embedding_service
 from app.services.embedding import embed_documents, set_genai_client
@@ -11,6 +16,23 @@ from app.services.rag_engine import (
     ingest_document_chunks,
     retrieve_medical_contexts,
 )
+
+
+def test_get_table_and_indexes_uses_configured_table_name(monkeypatch):
+    monkeypatch.setattr(settings, "VECTOR_TABLE_NAME", "liturgy_documents")
+
+    assert _get_table_and_indexes() == (
+        "liturgy_documents",
+        "idx_liturgy_documents_chunk_key",
+        "idx_liturgy_documents_embedding_hnsw",
+    )
+
+
+def test_get_table_and_indexes_rejects_overlong_index_name(monkeypatch):
+    monkeypatch.setattr(settings, "VECTOR_TABLE_NAME", "a" * 63)
+
+    with pytest.raises(ValueError, match="Invalid SQL identifier"):
+        _get_table_and_indexes()
 
 
 @pytest.mark.asyncio
@@ -65,9 +87,10 @@ async def test_rag_ingest_and_retrieve_integration():
 
         # Dọn dữ liệu mẫu cũ để test chạy lại nhiều lần không trùng lặp
         pool = await get_db_pool()
+        table_name, _, _ = _get_table_and_indexes()
         async with pool.acquire() as conn:
             await conn.execute(
-                "DELETE FROM medical_documents WHERE metadata->>'source' IN ('duoc_thu_2026.pdf', 'huong_dan_dieu_tri.pdf');"
+                f"DELETE FROM {table_name} WHERE metadata->>'source' IN ('duoc_thu_2026.pdf', 'huong_dan_dieu_tri.pdf');"
             )
 
         sample_chunks = [
