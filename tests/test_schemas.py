@@ -115,12 +115,19 @@ def test_response_extra_fields_returns_profile_fields_without_disclaimer():
     ("result", "expected"),
     [
         (SimpleNamespace(disclaimer="Direct", notices=["Fallback"]), "Direct"),
-        (SimpleNamespace(disclaimer="", notices=["First", "", "Second"]), "First\nSecond"),
-        (SimpleNamespace(disclaimer=None, notices=[]), ""),
+        (SimpleNamespace(disclaimer="", notices=["Fallback"]), ""),
+        (SimpleNamespace(disclaimer=None, notices=["Fallback"]), ""),
+        (SimpleNamespace(notices=["First", "", "Second"]), "First\nSecond"),
     ],
 )
-def test_get_disclaimer_prefers_disclaimer_then_joins_notices(result, expected):
+def test_get_disclaimer_uses_notices_only_without_explicit_disclaimer(result, expected):
     assert schema_factory.get_disclaimer(result) == expected
+
+
+def test_get_disclaimer_uses_profile_fallback_without_disclaimer_or_notices():
+    assert schema_factory.get_disclaimer(SimpleNamespace()) == (
+        get_profile().messages.disclaimer
+    )
 
 
 def test_medical_schema_alias_preserves_legacy_disclaimer_json():

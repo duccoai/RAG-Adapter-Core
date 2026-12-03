@@ -138,16 +138,19 @@ def get_answer_model() -> type[AnswerBase]:
 
 
 def get_disclaimer(result: Any) -> str:
-    """Return the result disclaimer or join its fallback notices."""
-    disclaimer = getattr(result, "disclaimer", None)
-    if isinstance(disclaimer, str) and disclaimer.strip():
-        return disclaimer.strip()
+    """Return an explicit disclaimer, or use notices/profile fallback if absent."""
+    if hasattr(result, "disclaimer"):
+        disclaimer = getattr(result, "disclaimer")
+        return disclaimer.strip() if isinstance(disclaimer, str) else ""
 
     notices = getattr(result, "notices", [])
-    if not isinstance(notices, (list, tuple)):
-        return ""
-    return "\n".join(
-        notice.strip()
-        for notice in notices
-        if isinstance(notice, str) and notice.strip()
-    )
+    if isinstance(notices, (list, tuple)):
+        rendered_notices = "\n".join(
+            notice.strip()
+            for notice in notices
+            if isinstance(notice, str) and notice.strip()
+        )
+        if rendered_notices:
+            return rendered_notices
+
+    return get_profile().messages.disclaimer.strip()

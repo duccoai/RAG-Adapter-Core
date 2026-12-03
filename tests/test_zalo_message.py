@@ -149,8 +149,7 @@ def test_format_renders_configured_fields_in_order_before_sources_and_disclaimer
         "Answer\n\n"
         "First: one\n\n"
         "Second: two\n\n"
-        "Sources:\n- Document\n\n"
-        "Notice"
+        "Sources:\n- Document"
     )
 
 

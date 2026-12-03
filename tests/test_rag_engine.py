@@ -7,8 +7,36 @@ import pytest
 from google.genai import errors
 
 from app.core.exceptions import NonRetryableError, TransientServiceException
+from app.domain.profile import get_profile
+from app.domain.schema_factory import build_answer_model
+from app.schemas.answer import AnswerBase
 from app.schemas.medical import MedicalResponseSchema
 from app.services import embedding, rag_engine
+
+
+@pytest.mark.parametrize("parsed_kind", ["stale_model", "base_model", "dict"])
+def test_call_gemini_validates_parsed_from_another_schema(parsed_kind):
+    answer_model = build_answer_model(get_profile())
+    parsed_data = {
+        "answer": "Nên nghỉ ngơi và uống đủ nước, hỏi ý kiến bác sĩ nếu triệu chứng kéo dài."
+    }
+    if parsed_kind == "stale_model":
+        parsed = MedicalResponseSchema(**parsed_data)
+    elif parsed_kind == "base_model":
+        parsed = AnswerBase(**parsed_data)
+    else:
+        parsed = parsed_data
+
+    response = MagicMock(parsed=parsed, text=None)
+    mock_generate = AsyncMock(return_value=response)
+    with (
+        patch.object(rag_engine, "get_answer_model", return_value=answer_model),
+        patch.object(rag_engine.client.aio.models, "generate_content", mock_generate),
+    ):
+        result = asyncio.run(rag_engine._call_gemini("gemini-3.8-flash", "context"))
+
+    assert isinstance(result, answer_model)
+    assert result.answer == parsed_data["answer"]
 
 
 def _api_error(code: int) -> errors.APIError:

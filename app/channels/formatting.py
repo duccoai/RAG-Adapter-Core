@@ -2,8 +2,6 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from app.domain.schema_factory import get_disclaimer
-
 if TYPE_CHECKING:
     from app.domain.profile import DomainProfile
     from app.schemas.answer import AnswerBase
@@ -64,6 +62,8 @@ def _split_recursive(text: str, limit: int, separators: tuple[str, ...]) -> list
 
 
 def _build_sections(result: AnswerBase) -> list[str]:
+    from app.domain.schema_factory import get_disclaimer
+
     profile = get_profile()
     labels = profile.labels
     sections = [result.answer.strip()]

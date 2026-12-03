@@ -8,7 +8,7 @@ import httpx
 import httpx2
 from google import genai
 from google.genai import errors, types
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 from tenacity import (
     AsyncRetrying,
     before_sleep_log,
@@ -82,8 +82,19 @@ async def _call_gemini(model: str, full_prompt: str) -> MedicalResponseSchema:
         ),
     )
     # Ưu tiên response.parsed (đã được SDK map sang Pydantic), fallback sang parse JSON thô
-    if isinstance(response.parsed, answer_model):
-        return response.parsed
+    parsed = response.parsed
+    if isinstance(parsed, answer_model):
+        return parsed
+    if isinstance(parsed, BaseModel):
+        parsed = parsed.model_dump()
+    if isinstance(parsed, dict):
+        try:
+            return answer_model.model_validate(parsed)
+        except ValidationError as exc:
+            if not response.text:
+                raise NonRetryableError(
+                    "Gemini trả về nội dung không đúng schema."
+                ) from exc
     if not response.text:
         raise NonRetryableError(
             "Gemini trả về nội dung rỗng hoặc không đúng schema."
