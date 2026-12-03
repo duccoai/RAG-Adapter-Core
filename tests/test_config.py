@@ -47,7 +47,13 @@ def test_validate_sql_identifier_accepts_valid_identifiers(name):
 
 @pytest.mark.parametrize(
     "name",
-    ["", "Medical_documents", "2documents", "documents; DROP TABLE users", "a" * 64],
+    [
+        "",
+        "Medical_Docs",
+        "123_table",
+        "documents; DROP TABLE users--",
+        "a" * 64,
+    ],
 )
 def test_validate_sql_identifier_rejects_invalid_identifiers(name):
     with pytest.raises(ValueError, match="Invalid SQL identifier"):
