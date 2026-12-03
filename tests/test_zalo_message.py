@@ -80,45 +80,78 @@ def test_split_text_rejects_non_positive_limit():
 # format_zalo_reply
 # ---------------------------------------------------------------------------
 
-def test_format_orders_answer_dosage_sources_disclaimer():
+def test_format_orders_answer_channel_fields_sources_disclaimer():
     result = _result(
         recommended_dosage="Paracetamol 500mg mỗi 6 giờ",
         sources=["Hướng dẫn sốt xuất huyết, trang 3"],
     )
-    labels = get_profile().labels
-    assert labels.dosage is not None
+    channel_field = get_profile().channel_fields[0]
 
     text = "\n\n".join(format_zalo_reply(result, limit=2000))
 
     answer_pos = text.index("Nghỉ ngơi")
-    dosage_pos = text.index(labels.dosage)
-    sources_pos = text.index(labels.sources)
+    field_pos = text.index(channel_field.label)
+    sources_pos = text.index(get_profile().labels.sources)
     disclaimer_pos = text.index(DISCLAIMER)
-    assert answer_pos < dosage_pos < sources_pos < disclaimer_pos
+    assert answer_pos < field_pos < sources_pos < disclaimer_pos
 
 
-def test_format_omits_dosage_and_sources_when_empty():
+def test_format_omits_channel_fields_and_sources_when_empty():
     text = "\n\n".join(format_zalo_reply(_result(), limit=2000))
-    labels = get_profile().labels
-    assert labels.dosage is not None
+    channel_field = get_profile().channel_fields[0]
 
-    assert labels.dosage not in text
-    assert labels.sources not in text
+    assert channel_field.label not in text
+    assert get_profile().labels.sources not in text
     assert DISCLAIMER in text
 
 
-def test_format_omits_dosage_when_profile_label_is_none(monkeypatch):
+def test_format_omits_fields_not_configured_for_channel(monkeypatch):
     monkeypatch.setattr(
         formatting,
         "get_profile",
         lambda: SimpleNamespace(
-            labels=SimpleNamespace(dosage=None, sources="Sources:")
+            labels=SimpleNamespace(sources="Sources:"),
+            channel_fields=[],
         ),
     )
 
     text = result_to_text(_result(recommended_dosage="Paracetamol 500mg"))
 
     assert "Paracetamol 500mg" not in text
+
+
+def test_format_renders_configured_fields_in_order_before_sources_and_disclaimer(
+    monkeypatch,
+):
+    monkeypatch.setattr(
+        formatting,
+        "get_profile",
+        lambda: SimpleNamespace(
+            labels=SimpleNamespace(sources="Sources:"),
+            channel_fields=[
+                SimpleNamespace(field="first_extra", label="First:"),
+                SimpleNamespace(field="second_extra", label="Second:"),
+            ],
+        ),
+    )
+    result = SimpleNamespace(
+        answer="Answer",
+        first_extra="one",
+        second_extra="two",
+        sources=["Document"],
+        disclaimer="",
+        notices=["Notice"],
+    )
+
+    text = result_to_text(result)
+
+    assert text == (
+        "Answer\n\n"
+        "First: one\n\n"
+        "Second: two\n\n"
+        "Sources:\n- Document\n\n"
+        "Notice"
+    )
 
 
 def test_format_only_lists_unique_non_empty_sources_in_order():
@@ -133,8 +166,7 @@ def test_format_only_lists_unique_non_empty_sources_in_order():
 
 def test_format_skips_blank_dosage():
     text = "\n\n".join(format_zalo_reply(_result(recommended_dosage="   "), limit=2000))
-    dosage_label = get_profile().labels.dosage
-    assert dosage_label is not None
+    dosage_label = get_profile().channel_fields[0].label
 
     assert dosage_label not in text
 
@@ -163,13 +195,13 @@ def test_result_to_text_formats_sections_without_splitting():
         recommended_dosage="Paracetamol 500mg",
         sources=["Tài liệu A", "Tài liệu A", "Tài liệu B"],
     )
-    labels = get_profile().labels
-    assert labels.dosage is not None
+    profile = get_profile()
+    channel_field = profile.channel_fields[0]
 
     assert result_to_text(result) == (
         "Nghỉ ngơi, uống đủ nước và theo dõi nhiệt độ.\n\n"
-        f"{labels.dosage} Paracetamol 500mg\n\n"
-        f"{labels.sources}\n- Tài liệu A\n- Tài liệu B\n\n"
+        f"{channel_field.label} Paracetamol 500mg\n\n"
+        f"{profile.labels.sources}\n- Tài liệu A\n- Tài liệu B\n\n"
         f"{DISCLAIMER}"
     )
 

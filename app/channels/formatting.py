@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from app.domain.schema_factory import get_disclaimer
+
 if TYPE_CHECKING:
     from app.domain.profile import DomainProfile
     from app.schemas.answer import AnswerBase
@@ -62,34 +64,26 @@ def _split_recursive(text: str, limit: int, separators: tuple[str, ...]) -> list
 
 
 def _build_sections(result: AnswerBase) -> list[str]:
-    labels = get_profile().labels
+    profile = get_profile()
+    labels = profile.labels
     sections = [result.answer.strip()]
 
-    recommended_dosage = getattr(result, "recommended_dosage", None)
-    if (
-        labels.dosage
-        and isinstance(recommended_dosage, str)
-        and recommended_dosage.strip()
-    ):
-        sections.append(f"{labels.dosage} {recommended_dosage.strip()}")
+    for item in profile.channel_fields:
+        value = getattr(result, item.field, None)
+        if value is None:
+            continue
+        rendered_value = str(value).strip()
+        if rendered_value:
+            sections.append(f"{item.label} {rendered_value}")
 
     # Chỉ lấy nguồn đã được kiểm chứng, bỏ trùng và bỏ mục rỗng, giữ thứ tự
     unique_sources = list(dict.fromkeys(s.strip() for s in result.sources if s and s.strip()))
     if unique_sources:
         sections.append(labels.sources + "\n" + "\n".join(f"- {s}" for s in unique_sources))
 
-    disclaimer = getattr(result, "disclaimer", None)
-    if isinstance(disclaimer, str):
-        if disclaimer.strip():
-            sections.append(disclaimer.strip())
-    else:
-        notices = getattr(result, "notices", [])
-        if isinstance(notices, list):
-            sections.extend(
-                notice.strip()
-                for notice in notices
-                if isinstance(notice, str) and notice.strip()
-            )
+    disclaimer = get_disclaimer(result)
+    if disclaimer:
+        sections.append(disclaimer)
     return sections
 
 
