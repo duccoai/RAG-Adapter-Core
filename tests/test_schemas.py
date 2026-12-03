@@ -107,6 +107,10 @@ def test_get_response_model_caches_active_profile_model():
     assert first is second
 
 
+def test_response_extra_fields_returns_profile_fields_without_disclaimer():
+    assert schema_factory.response_extra_fields() == ("recommended_dosage",)
+
+
 @pytest.mark.parametrize(
     ("result", "expected"),
     [

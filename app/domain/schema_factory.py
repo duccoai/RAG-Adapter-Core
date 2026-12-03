@@ -82,8 +82,10 @@ def build_answer_model(profile: DomainProfile) -> type[AnswerBase]:
     )
 
 
-def response_extra_fields(profile: DomainProfile) -> dict[str, tuple[Any, Any]]:
-    """Build Pydantic fields for profile-specific HTTP response fields."""
+def _build_response_extra_fields(
+    profile: DomainProfile,
+) -> dict[str, tuple[Any, Any]]:
+    """Build Pydantic field definitions for profile-specific HTTP response fields."""
     model_fields: dict[str, tuple[Any, Any]] = {}
     for field_name, field_config in profile.answer_schema.items():
         if field_name == "disclaimer":
@@ -105,12 +107,21 @@ def response_extra_fields(profile: DomainProfile) -> dict[str, tuple[Any, Any]]:
     return model_fields
 
 
+def response_extra_fields() -> tuple[str, ...]:
+    """Return the active profile's HTTP response fields, excluding disclaimer."""
+    return tuple(
+        field_name
+        for field_name in get_profile().answer_schema
+        if field_name != "disclaimer"
+    )
+
+
 def build_response_model(profile: DomainProfile) -> type[ChatResponseBase]:
     """Build the profile-specific HTTP response model."""
     return create_model(
         f"{profile.name.title()}ChatResponse",
         __base__=ChatResponseBase,
-        **response_extra_fields(profile),
+        **_build_response_extra_fields(profile),
     )
 
 
