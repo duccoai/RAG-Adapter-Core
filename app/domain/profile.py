@@ -28,7 +28,6 @@ class MessagesConfig(BaseModel):
 
 
 class LabelsConfig(BaseModel):
-    dosage: str | None = None
     sources: str
     context: str
     question: str

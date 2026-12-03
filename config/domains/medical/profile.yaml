@@ -28,7 +28,6 @@ messages:
   min_answer_chars: 10
 
 labels:
-  dosage: "Liều khuyến nghị:"          # Nhãn tùy chọn, bỏ khóa này thì không hiển thị mục
   sources: "Nguồn tham khảo:"
   context: "Context:"
   question: "Câu hỏi của người dùng:"

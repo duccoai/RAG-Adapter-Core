@@ -4,9 +4,9 @@ from app.schemas.answer import AnswerBase
 
 
 def format_zalo_reply(result: AnswerBase, limit: int) -> list[str]:
-    """Ghép answer, liều khuyến nghị, nguồn và disclaimer thành các tin <= limit ký tự.
+    """Ghép answer, trường cấu hình kênh, nguồn và disclaimer thành các tin <= limit ký tự.
 
-    Thứ tự: answer -> recommended_dosage (nếu có) -> sources (nếu có) -> disclaimer.
+    Thứ tự: answer -> channel_fields -> sources -> disclaimer.
     sources chỉ lấy từ result.sources đã được kiểm chứng.
     """
     return split_text(result_to_text(result), limit)

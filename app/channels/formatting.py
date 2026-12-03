@@ -88,5 +88,5 @@ def _build_sections(result: AnswerBase) -> list[str]:
 
 
 def result_to_text(result: AnswerBase) -> str:
-    """Ghép answer, liều khuyến nghị, nguồn và disclaimer thành một văn bản."""
+    """Ghép answer, các trường bổ sung, nguồn và disclaimer thành một văn bản."""
     return "\n\n".join(_build_sections(result))
