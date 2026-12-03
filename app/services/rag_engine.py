@@ -61,7 +61,6 @@ def check_input_guardrail(query: str) -> MedicalResponseSchema | None:
     if any(keyword in query_lower for keyword in profile.emergency.keywords):
         return MedicalResponseSchema(
             answer=profile.emergency.message,
-            recommended_dosage=None,
             sources=[profile.emergency.source],
             urgency_flag=True,
         )
@@ -411,7 +410,6 @@ async def answer_medical_query(
     if not matches:
         return MedicalResponseSchema(
             answer=get_profile().messages.no_context,
-            recommended_dosage=None,
             sources=[],
             urgency_flag=False,
         )
