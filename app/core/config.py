@@ -2,7 +2,11 @@ from pydantic import Field, SecretStr, computed_field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 class Settings(BaseSettings):
-    PROJECT_NAME: str = 'Medical RAG Bot'
+    PROJECT_NAME_OVERRIDE: str | None = Field(
+        default=None,
+        validation_alias="PROJECT_NAME",
+        exclude=True,
+    )
     VERSION: str = '1.0.0'
     ENVIRONMENT: str = 'development'
     DOMAIN_PROFILE: str = "medical"
@@ -47,6 +51,16 @@ class Settings(BaseSettings):
     INBOUND_QUEUE_MAX_ATTEMPTS: int = 3
     INBOUND_JOB_STATE_TTL_SECONDS: int = 604800  # Giữ trạng thái inbound trong 7 ngày
     INBOUND_STREAM_MAXLEN: int = Field(default=10000, gt=0)
+
+    @computed_field
+    @property
+    def PROJECT_NAME(self) -> str:
+        if self.PROJECT_NAME_OVERRIDE is not None:
+            return self.PROJECT_NAME_OVERRIDE
+
+        from app.domain.profile import get_profile
+
+        return get_profile().display_name
 
     # Zalo OA
     ZALO_APP_ID: str | None = Field(default=None, description="App ID trên Zalo for Developers")
