@@ -33,3 +33,10 @@ cloudflared tunnel --url http://localhost:8000
 
 ## đăng kí link HTTPS mới
 python scripts/set_telegram_webhook.py https://recreational-words-enclosure-safe.trycloudflare.com/api/v1/telegram/webhook
+
+## chữa cháy!! Chuyển sang dùng Pinggy (nhận link miễn phí)
+ssh -p 443 -R0:localhost:8000 a.pinggy.io
+## copy link trên và dán lên trình duyệt
+https://api.telegram.org/bot<TOKEN_BOT>/setWebhook?url=<LINK>/api/v1/telegram/webhook&secret_token=<MA_SECRET_TRONG_ENV>
+
+

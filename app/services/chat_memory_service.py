@@ -3,7 +3,9 @@ import logging
 
 from app.core.config import settings
 from app.db.redis_cache import get_redis
+from app.domain.profile import get_profile
 from app.domain.schema_factory import get_answer_model
+from app.schemas import answer as answer_schema
 from app.schemas.answer import AnswerBase
 from app.services.chat_memory import append_turn, load_history
 from app.services.rag_engine import answer_medical_query, check_input_guardrail
@@ -14,7 +16,10 @@ logger = logging.getLogger(__name__)
 def _cache_key(query: str, category: str | None, top_k: int) -> str:
     normalized = " ".join(query.casefold().split())
     digest = hashlib.sha256(f"{normalized}|{category or ''}|{top_k}".encode("utf-8")).hexdigest()
-    return f"{settings.REDIS_KEY_PREFIX}:cache:answer:{digest}"
+    return (
+        f"{settings.REDIS_KEY_PREFIX}:cache:{get_profile().name}:"
+        f"{answer_schema.ANSWER_SCHEMA_VERSION}:{digest}"
+    )
 
 
 async def _get_cached(key: str) -> AnswerBase | None:

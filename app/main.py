@@ -66,7 +66,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title=settings.PROJECT_NAME,
     version=settings.VERSION,
-    description="Backend API cho hệ thống Trợ lý Tư vấn Y tế & Thường thức Sức khỏe",
+    description="API truy xuất tài liệu, tạo phản hồi và quản lý hội thoại.",
     lifespan=lifespan,
 )
 
@@ -96,7 +96,7 @@ app.add_exception_handler(Exception, unhandled_exception_handler)
 
 
 # 4. Endpoint kiểm tra sức khỏe server (Health Check)
-@app.get("/health", tags=["System"], summary="Kiểm tra trạng thái hoạt động")
+@app.get("/health", tags=["System"], summary="Kiểm tra tình trạng dịch vụ")
 async def health_check():
     return {
         "status": "healthy",

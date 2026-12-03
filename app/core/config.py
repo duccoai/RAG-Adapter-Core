@@ -1,8 +1,15 @@
-from pydantic import Field, SecretStr, computed_field
-from pydantic_settings import BaseSettings, SettingsConfigDict
+import json
+from typing import Annotated, Any
+
+from pydantic import Field, SecretStr, computed_field, field_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 class Settings(BaseSettings):
-    PROJECT_NAME: str = 'Medical RAG Bot'
+    PROJECT_NAME_OVERRIDE: str | None = Field(
+        default=None,
+        validation_alias="PROJECT_NAME",
+        exclude=True,
+    )
     VERSION: str = '1.0.0'
     ENVIRONMENT: str = 'development'
     DOMAIN_PROFILE: str = "medical"
@@ -13,6 +20,13 @@ class Settings(BaseSettings):
     GEMINI_API_KEY: SecretStr = Field(..., description="API Key Google AI Studio cho Gemini (định dạng AQ.)")
     CHAT_API_KEY: SecretStr | None = Field(default=None, description="API key for authenticating chat API requests")
     EMBEDDING_MODEL: str = "gemini-embedding-001"
+    LLM_MODELS: Annotated[list[str], NoDecode] = Field(
+        default_factory=lambda: [
+            "gemini-3.8-flash",
+            "gemini-3.5-flash-lite",
+            "gemini-3.1-flash-lite",
+        ]
+    )
     EMBEDDING_DIMENSIONS: int = 768        # Chuẩn Matryoshka tối ưu HNSW (< 2000d)
     EMBEDDING_BATCH_SIZE: int = 64         # Số chunks tối đa mỗi request API (50-100 để tránh 429)
     EMBEDDING_MAX_CONCURRENCY: int = 1     # Số batch chạy song song (1 = tuần tự, tránh dồn request)
@@ -47,6 +61,34 @@ class Settings(BaseSettings):
     INBOUND_QUEUE_MAX_ATTEMPTS: int = 3
     INBOUND_JOB_STATE_TTL_SECONDS: int = 604800  # Giữ trạng thái inbound trong 7 ngày
     INBOUND_STREAM_MAXLEN: int = Field(default=10000, gt=0)
+
+    @computed_field
+    @property
+    def PROJECT_NAME(self) -> str:
+        if self.PROJECT_NAME_OVERRIDE is not None:
+            return self.PROJECT_NAME_OVERRIDE
+
+        from app.domain.profile import get_profile
+
+        return get_profile().display_name
+
+    @field_validator("LLM_MODELS", mode="before")
+    @classmethod
+    def parse_llm_models(cls, value: Any) -> Any:
+        if not isinstance(value, str):
+            return value
+
+        value = value.strip()
+        if value.startswith("["):
+            parsed = json.loads(value)
+            if isinstance(parsed, list):
+                return [
+                    model.strip() if isinstance(model, str) else model
+                    for model in parsed
+                ]
+            return parsed
+
+        return [model.strip() for model in value.split(",") if model.strip()]
 
     # Zalo OA
     ZALO_APP_ID: str | None = Field(default=None, description="App ID trên Zalo for Developers")

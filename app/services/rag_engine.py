@@ -48,11 +48,7 @@ client = genai.Client(
 )
 
 # Danh sách model theo thứ tự ưu tiên: phần tử đầu là model chính, các phần tử sau là model dự phòng.
-LLM_MODELS = [
-    "gemini-3.8-flash",
-    "gemini-3.5-flash-lite",
-    "gemini-3.1-flash-lite",
-]
+LLM_MODELS = settings.LLM_MODELS
 RETRYABLE_STATUS_CODES = {503, 504}
 MAX_MODEL_ATTEMPTS = 2
 RETRY_BACKOFF_MAX_SECONDS = 0.5

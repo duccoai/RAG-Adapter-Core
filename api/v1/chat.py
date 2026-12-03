@@ -16,7 +16,7 @@ router = APIRouter(
     dependencies=[Depends(require_api_key)],
 )
 
-@router.post("", response_model=ChatResponse, summary="Tư vấn y tế qua RAG & LLM Guardrail")
+@router.post("", response_model=ChatResponse, summary="Tạo phản hồi dựa trên tài liệu")
 async def chat_with_bot(payload: ChatRequest):
     user_key = f"http:{payload.user_id}"
     ai_result = await answer_with_memory(
