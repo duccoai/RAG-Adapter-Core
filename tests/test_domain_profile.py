@@ -1,4 +1,5 @@
 import logging
+from pathlib import Path
 
 import pytest
 import yaml
@@ -47,6 +48,28 @@ def profile_config(tmp_path, monkeypatch):
     profile_module.get_profile.cache_clear()
     yield profile_path, prompt_path, write_profile
     profile_module.get_profile.cache_clear()
+
+
+@pytest.fixture
+def example_domain_profile(monkeypatch):
+    from app.domain import schema_factory
+
+    def clear_profile_caches():
+        profile_module.get_profile.cache_clear()
+        schema_factory.get_answer_model.cache_clear()
+        schema_factory.get_response_model.cache_clear()
+
+    clear_profile_caches()
+    monkeypatch.setattr(settings, "DOMAIN_PROFILE", "_example")
+    monkeypatch.setattr(
+        settings,
+        "DOMAIN_PROFILE_DIR",
+        str(Path(__file__).resolve().parents[1] / "config" / "domains"),
+    )
+    try:
+        yield
+    finally:
+        clear_profile_caches()
 
 
 def test_get_profile_reads_prompt_and_caches(profile_config):
@@ -138,6 +161,34 @@ def test_get_profile_warns_when_emergency_keywords_are_empty(
         and "has no emergency keywords" in record.message
         for record in caplog.records
     )
+
+
+def test_example_profile_guardrail_uses_domain_emergency_config(example_domain_profile):
+    from app.services.rag_engine import check_input_guardrail
+
+    profile = profile_module.get_profile()
+
+    result = check_input_guardrail("Tôi vừa bị mất dữ liệu trên máy.")
+
+    assert result is not None
+    assert result.answer == profile.emergency.message
+    assert result.sources == [profile.emergency.source]
+    assert result.urgency_flag is True
+    assert check_input_guardrail("Người dùng đang bị co giật.") is None
+
+
+def test_example_profile_channel_formatting_uses_configured_label(
+    example_domain_profile,
+):
+    from app.channels.formatting import result_to_text
+    from app.domain.schema_factory import get_answer_model
+
+    result = get_answer_model()(
+        answer="The requested service is available again.",
+        priority_level="high",
+    )
+
+    assert "Mức độ ưu tiên: high" in result_to_text(result)
 
 
 @pytest.mark.parametrize("reserved_field", ["answer", "sources", "urgency_flag", "notices"])
