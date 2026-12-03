@@ -161,7 +161,7 @@ Sau khi ingestion hoàn tất, gọi API chat:
 Invoke-RestMethod -Method Post `
   -Uri http://localhost:8000/api/v1/chat `
   -ContentType "application/json" `
-  -Body '{"user_id":"user-001","message":"Triệu chứng sốt xuất huyết cần theo dõi những gì?","category":"tu_van_nha_thuoc"}'
+  -Body '{"user_id":"user-001","message":"Tóm tắt nội dung chính của tài liệu."}'
 ```
 
 PostgreSQL và Redis chỉ được publish trên loopback (`127.0.0.1`). Dừng dịch vụ bằng `docker compose down`; thêm `-v` nếu muốn xóa cả dữ liệu database và Redis.
@@ -187,13 +187,49 @@ Chạy worker trong một cửa sổ PowerShell khác:
 python -m app.worker
 ```
 
-Script tự tạo extension `vector`, bảng `medical_documents` và chỉ mục HNSW. Nên hoàn tất ingestion trước khi gọi `/api/v1/chat`, vì ứng dụng không tự nạp dữ liệu. Mở `http://localhost:8000/docs` để dùng Swagger UI.
+Script tự tạo extension `vector`, bảng vector khai báo bằng `vector_table` trong domain profile và chỉ mục HNSW. Nên hoàn tất ingestion trước khi gọi `/api/v1/chat`, vì ứng dụng không tự nạp dữ liệu. Mở `http://localhost:8000/docs` để dùng Swagger UI.
 
 Chạy test:
 
 ```powershell
 pytest
 ```
+
+---
+
+## Đổi miền (Domain Switching)
+
+Có thể chuyển sang miền dữ liệu mới bằng cấu hình, không cần sửa code lõi:
+
+1. Tạo thư mục profile và prompt:
+
+   ```text
+   config/domains/<ten_mien>/
+   ├── profile.yaml
+   └── prompts/
+       └── system.md
+   ```
+
+2. Khai báo `profile.yaml` và viết chỉ dẫn cho miền mới trong `prompts/system.md`. Đặt `prompt_file: prompts/system.md`. Profile cần có `name`, `display_name`, `vector_table`, `emergency`, `messages`, `labels` và `answer_schema`; xem `config/domains/medical/profile.yaml` làm mẫu cấu trúc rồi thay nội dung theo miền mới. Chọn `vector_table` là tên bảng PostgreSQL hợp lệ và riêng cho miền này. `default_category` là tùy chọn; khi được khai báo, ingestion dùng giá trị đó trừ khi chạy với `--category`.
+
+3. Trong `.env`, chọn profile mới:
+
+   ```dotenv
+   DOMAIN_PROFILE=<ten_mien>
+   DOMAIN_PROFILE_DIR=config/domains
+   ```
+
+   Thay `<ten_mien>` bằng tên thư mục đã tạo. Để `VECTOR_TABLE_NAME` chưa đặt để hệ thống dùng `vector_table` của profile.
+
+4. Chép PDF vào `data/raw_pdfs/`, rồi từ thư mục gốc dự án và môi trường Python đã cài `requirements.txt`, khởi động PostgreSQL và chạy:
+
+   ```powershell
+   docker compose up -d db redis
+   python scripts/migrate.py
+   python scripts/ingest_pdfs.py
+   ```
+
+   `migrate.py` áp dụng migration lịch sử chat; ingestion tự tạo bảng vector theo profile rồi nạp PDF. Nếu chạy toàn bộ bằng Docker, dùng `docker compose up -d --build` để đưa profile mới vào image, sau đó chạy `docker compose exec app python scripts/migrate.py` và `docker compose exec app python scripts/ingest_pdfs.py`.
 
 ---
 
@@ -236,8 +272,7 @@ Ví dụ gọi endpoint chat:
 ```json
 {
   "user_id": "user-001",
-  "message": "Triệu chứng sốt xuất huyết cần theo dõi những gì?",
-  "category": "tu_van_nha_thuoc"
+  "message": "Tóm tắt nội dung chính của tài liệu."
 }
 ```
 
@@ -247,8 +282,7 @@ Phản hồi:
 {
   "reply": "Nội dung trả lời được sinh từ các đoạn tài liệu truy xuất...",
   "sources": ["Tên tài liệu và mục tham khảo"],
-  "disclaimer": "Lưu ý: Thông tin chỉ mang tính chất tham khảo, không thay thế cho chỉ định trực tiếp từ Bác sĩ.",
-  "recommended_dosage": null,
+  "disclaimer": "Thông tin chỉ mang tính chất tham khảo.",
   "urgency_flag": false,
   "is_mock": false
 }
