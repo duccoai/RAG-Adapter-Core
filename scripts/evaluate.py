@@ -245,7 +245,7 @@ def main() -> None:
     if hasattr(sys.stderr, "reconfigure"):
         sys.stderr.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(
-        description="Đánh giá truy xuất y tế bằng PostgreSQL/pgvector trên localhost."
+        description="Đánh giá truy xuất tài liệu bằng PostgreSQL/pgvector trên localhost."
     )
     parser.add_argument(
         "--split",

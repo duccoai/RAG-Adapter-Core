@@ -66,3 +66,33 @@ async def test_file_without_chunks_is_skipped(tmp_path, monkeypatch):
 
     assert [r.status for r in results] == ["skipped"]
     replace_mock.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("category", "expected_category"),
+    [(None, "profile-category"), ("custom-category", "custom-category")],
+)
+async def test_ingestion_uses_profile_category_or_explicit_override(
+    tmp_path, monkeypatch, category, expected_category
+):
+    (tmp_path / "document.pdf").write_bytes(b"%PDF-1.4")
+    monkeypatch.setattr(ingest_pdfs, "RAW_PDF_DIR", tmp_path)
+    monkeypatch.setattr(ingest_pdfs, "init_vector_db", AsyncMock())
+    monkeypatch.setattr(ingest_pdfs, "close_db_pool", AsyncMock())
+    monkeypatch.setattr(ingest_pdfs, "extract_and_chunk_pdf", _fake_chunks)
+    replace_mock = AsyncMock(return_value=(0, 1))
+    monkeypatch.setattr(ingest_pdfs, "replace_document_source", replace_mock)
+    monkeypatch.setattr(ingest_pdfs, "retrieve_medical_contexts", AsyncMock(return_value=[]))
+    profile_mock = Mock(return_value=Mock(default_category="profile-category"))
+    monkeypatch.setattr(ingest_pdfs, "get_profile", profile_mock)
+
+    results = await ingest_pdfs.run_ingestion_pipeline(default_category=category)
+
+    assert [result.status for result in results] == ["success"]
+    chunks = replace_mock.await_args.args[1]
+    assert chunks[0]["metadata"]["category"] == expected_category
+    if category is None:
+        profile_mock.assert_called_once_with()
+    else:
+        profile_mock.assert_not_called()
