@@ -5,6 +5,7 @@ from pydantic import Field, create_model
 
 from app.domain.profile import DomainProfile, get_profile
 from app.schemas.answer import AnswerBase
+from app.schemas.chat_schema import ChatResponseBase
 
 _TYPE_NAMES: dict[str, type] = {
     "str": str,
@@ -81,7 +82,61 @@ def build_answer_model(profile: DomainProfile) -> type[AnswerBase]:
     )
 
 
+def response_extra_fields(profile: DomainProfile) -> dict[str, tuple[Any, Any]]:
+    """Build Pydantic fields for profile-specific HTTP response fields."""
+    model_fields: dict[str, tuple[Any, Any]] = {}
+    for field_name, field_config in profile.answer_schema.items():
+        if field_name == "disclaimer":
+            continue
+        if not isinstance(field_config, dict):
+            raise ValueError(
+                f"answer_schema field '{field_name}' must be a mapping."
+            )
+
+        field_type = _resolve_field_type(field_config.get("type"))
+        default = field_config.get("default", ...)
+        field_options = {}
+        if "description" in field_config:
+            field_options["description"] = field_config["description"]
+        model_fields[field_name] = (
+            field_type,
+            Field(default=default, **field_options),
+        )
+    return model_fields
+
+
+def build_response_model(profile: DomainProfile) -> type[ChatResponseBase]:
+    """Build the profile-specific HTTP response model."""
+    return create_model(
+        f"{profile.name.title()}ChatResponse",
+        __base__=ChatResponseBase,
+        **response_extra_fields(profile),
+    )
+
+
+@lru_cache(maxsize=1)
+def get_response_model() -> type[ChatResponseBase]:
+    """Return the cached HTTP response model for the active domain profile."""
+    return build_response_model(get_profile())
+
+
 @lru_cache(maxsize=1)
 def get_answer_model() -> type[AnswerBase]:
     """Return the cached answer model for the active domain profile."""
     return build_answer_model(get_profile())
+
+
+def get_disclaimer(result: Any) -> str:
+    """Return the result disclaimer or join its fallback notices."""
+    disclaimer = getattr(result, "disclaimer", None)
+    if isinstance(disclaimer, str) and disclaimer.strip():
+        return disclaimer.strip()
+
+    notices = getattr(result, "notices", [])
+    if not isinstance(notices, (list, tuple)):
+        return ""
+    return "\n".join(
+        notice.strip()
+        for notice in notices
+        if isinstance(notice, str) and notice.strip()
+    )

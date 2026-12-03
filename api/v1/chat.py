@@ -6,9 +6,12 @@ from pydantic import BaseModel, Field
 from app.core.exceptions import AppBaseException
 from app.core.security import require_api_key
 from app.db.chat_history_store import save_chat_turn
-from app.schemas.chat_schema import ChatRequest, ChatResponse
+from app.domain.schema_factory import get_disclaimer, get_response_model
+from app.schemas.chat_schema import ChatRequest, ChatResponseBase
 from app.services.chat_memory import clear_history
 from app.services.chat_memory_service import answer_with_memory
+
+ChatResponse = get_response_model()
 
 router = APIRouter(
     prefix="/chat",
@@ -30,13 +33,18 @@ async def chat_with_bot(payload: ChatRequest):
         question=payload.message,
         answer=ai_result.answer,
     )
+    extra_fields = {
+        field_name: getattr(ai_result, field_name)
+        for field_name in ChatResponse.model_fields
+        if field_name not in ChatResponseBase.model_fields
+    }
     return ChatResponse(
         reply=ai_result.answer,
-        recommended_dosage=ai_result.recommended_dosage,
         sources=ai_result.sources,
-        disclaimer=ai_result.disclaimer,
+        disclaimer=get_disclaimer(ai_result),
         urgency_flag=ai_result.urgency_flag,
         is_mock=False,
+        **extra_fields,
     )
 
 

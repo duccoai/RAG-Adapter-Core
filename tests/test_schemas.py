@@ -79,6 +79,46 @@ def test_get_answer_model_caches_active_profile_model():
     assert first is second
 
 
+def test_build_response_model_adds_profile_fields_and_uses_base_disclaimer():
+    profile = _profile_for_schema()
+    profile.answer_schema["disclaimer"] = {
+        "type": "string",
+        "default": "Profile disclaimer",
+    }
+
+    model = schema_factory.build_response_model(profile)
+    response = model(reply="A valid answer.", recommended_dosage=None)
+
+    assert response.disclaimer == ""
+    assert set(response.model_dump()) == {
+        "reply",
+        "sources",
+        "disclaimer",
+        "urgency_flag",
+        "is_mock",
+        "recommended_dosage",
+    }
+
+
+def test_get_response_model_caches_active_profile_model():
+    first = schema_factory.get_response_model()
+    second = schema_factory.get_response_model()
+
+    assert first is second
+
+
+@pytest.mark.parametrize(
+    ("result", "expected"),
+    [
+        (SimpleNamespace(disclaimer="Direct", notices=["Fallback"]), "Direct"),
+        (SimpleNamespace(disclaimer="", notices=["First", "", "Second"]), "First\nSecond"),
+        (SimpleNamespace(disclaimer=None, notices=[]), ""),
+    ],
+)
+def test_get_disclaimer_prefers_disclaimer_then_joins_notices(result, expected):
+    assert schema_factory.get_disclaimer(result) == expected
+
+
 def test_medical_schema_alias_preserves_legacy_disclaimer_json():
     answer = MedicalResponseSchema(answer="A valid medical answer.")
 

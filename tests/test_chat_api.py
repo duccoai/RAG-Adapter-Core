@@ -88,6 +88,7 @@ def test_chat_uses_http_namespaced_memory_key(client, monkeypatch):
     )
 
     assert response.status_code == 200
+    assert response.json()["recommended_dosage"] is None
     assert answer.await_args.kwargs["user_id"] == "http:telegram:1"
 
 
