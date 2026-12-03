@@ -5,6 +5,8 @@ from pydantic import ValidationError
 
 import app.domain.schema_factory as schema_factory
 import app.schemas.answer as answer_module
+from app.domain.profile import get_profile
+from app.schemas.medical import MedicalResponseSchema
 
 
 def _profile_for_schema(type_spec="str | None"):
@@ -70,15 +72,21 @@ def test_build_answer_model_adds_profile_fields_and_disclaimer(type_spec):
     }
 
 
-def test_get_answer_model_caches_active_profile_model(monkeypatch):
-    profile = _profile_for_schema()
-    schema_factory.get_answer_model.cache_clear()
-    monkeypatch.setattr(schema_factory, "get_profile", lambda: profile)
-
-    try:
-        first = schema_factory.get_answer_model()
-        second = schema_factory.get_answer_model()
-    finally:
-        schema_factory.get_answer_model.cache_clear()
+def test_get_answer_model_caches_active_profile_model():
+    first = schema_factory.get_answer_model()
+    second = schema_factory.get_answer_model()
 
     assert first is second
+
+
+def test_medical_schema_alias_preserves_legacy_disclaimer_json():
+    answer = MedicalResponseSchema(answer="A valid medical answer.")
+
+    assert answer.disclaimer == get_profile().messages.disclaimer
+    assert set(answer.model_dump()) == {
+        "answer",
+        "recommended_dosage",
+        "sources",
+        "disclaimer",
+        "urgency_flag",
+    }
