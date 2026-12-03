@@ -87,6 +87,23 @@ def test_get_profile_requires_existing_profile_directory(profile_config, monkeyp
         profile_module.get_profile()
 
 
+def test_get_profile_rejects_unknown_domain_profile(profile_config, monkeypatch):
+    monkeypatch.setattr(settings, "DOMAIN_PROFILE", "missing")
+
+    with pytest.raises(RuntimeError, match="profile file does not exist"):
+        profile_module.get_profile()
+
+
+def test_get_profile_rejects_missing_prompt_file_setting(profile_config):
+    profile_path, _, _ = profile_config
+    profile_data = yaml.safe_load(profile_path.read_text(encoding="utf-8"))
+    profile_data.pop("prompt_file")
+    profile_path.write_text(yaml.safe_dump(profile_data), encoding="utf-8")
+
+    with pytest.raises(RuntimeError, match="missing or empty prompt_file"):
+        profile_module.get_profile()
+
+
 @pytest.mark.parametrize("prompt_content", ["", "  \n"])
 def test_get_profile_rejects_empty_prompt(profile_config, prompt_content):
     _, prompt_path, _ = profile_config
@@ -116,6 +133,11 @@ def test_get_profile_warns_when_emergency_keywords_are_empty(
         profile_module.get_profile()
 
     assert "has no emergency keywords" in caplog.text
+    assert any(
+        record.levelno == logging.WARNING
+        and "has no emergency keywords" in record.message
+        for record in caplog.records
+    )
 
 
 @pytest.mark.parametrize("reserved_field", ["answer", "sources", "urgency_flag", "notices"])
