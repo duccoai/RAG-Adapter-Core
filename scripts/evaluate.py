@@ -227,13 +227,13 @@ async def _run_local_evaluation(
 
     from app.core.config import settings
     from app.db.pgvector_store import close_db_pool
-    from app.services.rag_engine import retrieve_medical_contexts
+    from app.services.rag_engine import retrieve_contexts
 
     settings.POSTGRES_SERVER = "localhost"
     if database:
         settings.POSTGRES_DB = database
     try:
-        results = await evaluate_questions(rows, retrieve_medical_contexts, threshold)
+        results = await evaluate_questions(rows, retrieve_contexts, threshold)
     finally:
         await close_db_pool()
     return results, settings.EMBEDDING_MODEL, settings.POSTGRES_DB
@@ -257,7 +257,7 @@ def main() -> None:
         "--threshold",
         type=float,
         default=0.5,
-        help="Ngưỡng similarity truyền vào retrieve_medical_contexts (mặc định: 0.5).",
+        help="Ngưỡng similarity truyền vào retrieve_contexts (mặc định: 0.5).",
     )
     parser.add_argument(
         "--database",

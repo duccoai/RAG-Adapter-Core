@@ -93,7 +93,7 @@ def test_answer_can_defer_history_persistence(monkeypatch):
     monkeypatch.setattr(chat_memory_service, "load_history", AsyncMock(return_value=[]))
     monkeypatch.setattr(chat_memory_service, "_get_cached", AsyncMock(return_value=None))
     monkeypatch.setattr(chat_memory_service, "_set_cached", AsyncMock())
-    monkeypatch.setattr(chat_memory_service, "answer_medical_query", rag)
+    monkeypatch.setattr(chat_memory_service, "answer_query", rag)
 
     result = asyncio.run(
         chat_memory_service.answer_with_memory(

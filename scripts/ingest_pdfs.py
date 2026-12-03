@@ -20,7 +20,7 @@ from app.domain.profile import get_profile
 from app.services.ingestion import extract_and_chunk_pdf
 from app.services.rag_engine import (
     replace_document_source,
-    retrieve_medical_contexts,
+    retrieve_contexts,
 )
 
 logger = logging.getLogger(__name__)
@@ -174,7 +174,7 @@ async def run_ingestion_pipeline(
         if any(r.inserted > 0 for r in results):
             sample_query = "Nội dung chính của tài liệu này là gì?"
             print(f"\n🔍 Test truy vấn thực tế: '{sample_query}'")
-            matches = await retrieve_medical_contexts(
+            matches = await retrieve_contexts(
                 query=sample_query,
                 top_k=2,
                 similarity_threshold=0.5,

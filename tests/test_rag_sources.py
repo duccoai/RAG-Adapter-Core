@@ -113,7 +113,7 @@ def test_verify_sources_returns_empty_without_index():
     assert rag_engine._verify_sources(["Dengue.pdf"], {}) == []
 
 
-# --- generate_medical_answer ---
+# --- generate_answer ---
 
 def test_generate_medical_answer_filters_llm_sources_with_index():
     index = rag_engine._build_source_index([_match("Dengue.pdf", page=12)])
@@ -122,7 +122,7 @@ def test_generate_medical_answer_filters_llm_sources_with_index():
     )
     with patch.object(rag_engine.client.aio.models, "generate_content", mock_generate):
         result = asyncio.run(
-            rag_engine.generate_medical_answer("sốt xuất huyết", ["ctx"], source_index=index)
+            rag_engine.generate_answer("sốt xuất huyết", ["ctx"], source_index=index)
         )
 
     assert result.sources == ["Dengue.pdf (Trang 12)"]
@@ -131,21 +131,21 @@ def test_generate_medical_answer_filters_llm_sources_with_index():
 def test_generate_medical_answer_returns_no_sources_without_index():
     mock_generate = AsyncMock(return_value=_response_with_sources(["Dengue.pdf"]))
     with patch.object(rag_engine.client.aio.models, "generate_content", mock_generate):
-        result = asyncio.run(rag_engine.generate_medical_answer("sốt", ["ctx"]))
+        result = asyncio.run(rag_engine.generate_answer("sốt", ["ctx"]))
 
     assert result.sources == []
 
 
-# --- answer_medical_query (end-to-end with mocked retrieval and LLM) ---
+# --- answer_query (end-to-end with mocked retrieval and LLM) ---
 
 def test_answer_medical_query_only_returns_retrieved_sources():
     matches = [_match("Dengue.pdf", headers={"h1": "Chương 2"})]
     mock_generate = AsyncMock(
         return_value=_response_with_sources(["Dengue.pdf (Chương 2)", "Nguồn bịa đặt"])
     )
-    with patch.object(rag_engine, "retrieve_medical_contexts", AsyncMock(return_value=matches)), \
+    with patch.object(rag_engine, "retrieve_contexts", AsyncMock(return_value=matches)), \
             patch.object(rag_engine.client.aio.models, "generate_content", mock_generate):
-        result = asyncio.run(rag_engine.answer_medical_query("sốt xuất huyết"))
+        result = asyncio.run(rag_engine.answer_query("sốt xuất huyết"))
 
     assert result.sources == ["Dengue.pdf (Chương 2)"]
 
@@ -153,9 +153,9 @@ def test_answer_medical_query_only_returns_retrieved_sources():
 def test_answer_medical_query_sends_citations_in_context():
     matches = [_match("Dengue.pdf", page=12, content="Paracetamol 10-15 mg/kg")]
     mock_generate = AsyncMock(return_value=_response_with_sources([]))
-    with patch.object(rag_engine, "retrieve_medical_contexts", AsyncMock(return_value=matches)), \
+    with patch.object(rag_engine, "retrieve_contexts", AsyncMock(return_value=matches)), \
             patch.object(rag_engine.client.aio.models, "generate_content", mock_generate):
-        asyncio.run(rag_engine.answer_medical_query("sốt xuất huyết"))
+        asyncio.run(rag_engine.answer_query("sốt xuất huyết"))
 
     prompt = mock_generate.call_args.kwargs["contents"]
     assert "Nguồn: Dengue.pdf (Trang 12)" in prompt
