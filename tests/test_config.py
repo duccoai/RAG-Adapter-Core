@@ -1,9 +1,68 @@
 from types import SimpleNamespace
 
 import pytest
+from pydantic import ValidationError
 
-from app.core.config import Settings
+from app.core.config import Settings, validate_sql_identifier
 from app.domain import profile as profile_module
+
+
+def test_vector_table_name_defaults_to_profile(monkeypatch):
+    monkeypatch.delenv("VECTOR_TABLE_NAME", raising=False)
+    monkeypatch.setattr(
+        profile_module,
+        "get_profile",
+        lambda: SimpleNamespace(vector_table="medical_documents"),
+    )
+
+    settings = Settings(
+        _env_file=None,
+        GEMINI_API_KEY="test",
+        POSTGRES_PASSWORD="test",
+    )
+
+    assert settings.VECTOR_TABLE_NAME is None
+    assert settings.vector_table_name == "medical_documents"
+
+
+def test_vector_table_name_environment_override(monkeypatch):
+    monkeypatch.setenv("VECTOR_TABLE_NAME", "custom_documents")
+
+    settings = Settings(
+        _env_file=None,
+        GEMINI_API_KEY="test",
+        POSTGRES_PASSWORD="test",
+    )
+
+    assert settings.vector_table_name == "custom_documents"
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["medical_documents", "_documents2", "a" * 63],
+)
+def test_validate_sql_identifier_accepts_valid_identifiers(name):
+    assert validate_sql_identifier(name) == name
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["", "Medical_documents", "2documents", "documents; DROP TABLE users", "a" * 64],
+)
+def test_validate_sql_identifier_rejects_invalid_identifiers(name):
+    with pytest.raises(ValueError, match="Invalid SQL identifier"):
+        validate_sql_identifier(name)
+
+
+def test_settings_reject_invalid_vector_table_name(monkeypatch):
+    monkeypatch.setenv("VECTOR_TABLE_NAME", "documents; DROP TABLE users")
+
+    with pytest.raises(ValidationError):
+        Settings(
+            _env_file=None,
+            GEMINI_API_KEY="test",
+            POSTGRES_PASSWORD="test",
+        )
 
 
 def test_project_name_defaults_to_profile_display_name(monkeypatch):

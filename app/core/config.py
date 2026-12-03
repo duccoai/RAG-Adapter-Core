@@ -1,8 +1,18 @@
 import json
+import re
 from typing import Annotated, Any
 
 from pydantic import Field, SecretStr, computed_field, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+
+
+def validate_sql_identifier(name: str) -> str:
+    if not isinstance(name, str) or re.fullmatch(
+        r"[a-z_][a-z0-9_]{0,62}", name
+    ) is None:
+        raise ValueError(f"Invalid SQL identifier: {name!r}")
+    return name
+
 
 class Settings(BaseSettings):
     PROJECT_NAME_OVERRIDE: str | None = Field(
@@ -43,10 +53,16 @@ class Settings(BaseSettings):
     POSTGRES_USER: str = "postgres"
     POSTGRES_PASSWORD: str = Field(..., description="PostgreSQL password (required)")
     POSTGRES_DB: str = "medical_db"
+    VECTOR_TABLE_NAME: str | None = None
     CHAT_HISTORY_RETENTION_DAYS: int = Field(default=30, gt=0)
     CHAT_HISTORY_CLEANUP_INTERVAL_SECONDS: int = Field(default=86400, gt=0)
 
-
+    @field_validator("VECTOR_TABLE_NAME")
+    @classmethod
+    def validate_vector_table_name(cls, value: str | None) -> str | None:
+        if value is not None:
+            return validate_sql_identifier(value)
+        return value
 
     # Redis Configuration
     REDIS_URL: str = 'redis://localhost:6379/0'
@@ -71,6 +87,15 @@ class Settings(BaseSettings):
         from app.domain.profile import get_profile
 
         return get_profile().display_name
+
+    @property
+    def vector_table_name(self) -> str:
+        if self.VECTOR_TABLE_NAME is not None:
+            return self.VECTOR_TABLE_NAME
+
+        from app.domain.profile import get_profile
+
+        return validate_sql_identifier(get_profile().vector_table)
 
     @field_validator("LLM_MODELS", mode="before")
     @classmethod
