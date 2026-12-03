@@ -45,7 +45,7 @@ class FileIngestResult:
 
 
 def normalize_vietnamese_pdf_artifacts(text: str) -> str:
-    """Sửa lỗi ký tự ƣ/Ƣ (U+01A3/U+01A2) thường gặp ở tài liệu PDF y tế tiếng Việt cũ"""
+    """Sửa lỗi ký tự ƣ/Ƣ (U+01A3/U+01A2) thường gặp trong một số PDF tiếng Việt cũ."""
     return text.replace("ƣ", "ư").replace("Ƣ", "Ư")
 
 
@@ -172,7 +172,7 @@ async def run_ingestion_pipeline(
 
         # Kiểm chứng ngay trên kho dữ liệu vừa nạp
         if any(r.inserted > 0 for r in results):
-            sample_query = "Khi nào bệnh nhân chấn thương hoặc đau bụng cần đi cấp cứu ngay?"
+            sample_query = "Nội dung chính của tài liệu này là gì?"
             print(f"\n🔍 Test truy vấn thực tế: '{sample_query}'")
             matches = await retrieve_medical_contexts(
                 query=sample_query,
