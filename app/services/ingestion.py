@@ -33,6 +33,39 @@ HEADING_PATTERN = re.compile(r"^#{1,6}\s")
 EMPHASIS_PATTERN = re.compile(r"[*_`]+")
 BLANK_LINES_PATTERN = re.compile(r"\n{3,}")
 LEADING_PUNCTUATION_PATTERN = re.compile(r"^[\.\,\;\:\s]+")
+TABLE_HEADER_CELL_PATTERN = re.compile(r"\*\*.+\*\*")
+TABLE_SEPARATOR_CELL_PATTERN = re.compile(r":?-{3,}:?")
+
+
+def _table_cells(line: str) -> list[str]:
+    stripped = line.strip()
+    if not stripped.startswith("|") or not stripped.endswith("|"):
+        return []
+    return [cell.strip() for cell in stripped[1:-1].split("|")]
+
+
+def _is_bold_table_header(line: str) -> bool:
+    cells = _table_cells(line)
+    return bool(cells) and all(
+        TABLE_HEADER_CELL_PATTERN.fullmatch(cell) for cell in cells
+    )
+
+
+def _is_table_separator(line: str) -> bool:
+    cells = _table_cells(line)
+    return bool(cells) and all(
+        TABLE_SEPARATOR_CELL_PATTERN.fullmatch(cell) for cell in cells
+    )
+
+
+def _is_table_data_row(line: str) -> bool:
+    cells = _table_cells(line)
+    return (
+        bool(cells)
+        and any(cells)
+        and not _is_bold_table_header(line)
+        and not _is_table_separator(line)
+    )
 
 # định nghĩa hàm nhận diện dòng heading Markdown, use HEADING_PATTERN
 # (Bỏ qua tiêu đề (không cho vào diện xóa rác lặp lại) và giữ nguyên dấu # để Tầng 1 còn biết đường chia mục)
@@ -63,13 +96,29 @@ def clean_markdown_text(markdown: str) -> str:
     }
 
     kept_lines: list[str] = []
-    for line in lines:
+    skip_table_separator = False
+    previous_nonempty_line = ""
+    for index, line in enumerate(lines):
+        if skip_table_separator:
+            skip_table_separator = False
+            continue
+
         stripped = line.strip()
         if PAGE_NUMBER_PATTERN.match(stripped): # bắt các số trang từ pdf thành MD đang đứng riêng để xóa nó tránh nhiễu content, vector..
             continue
         if _is_repeat_candidate(line) and " ".join(stripped.split()).lower() in repeated_lines:
             continue
+        if (
+            _is_bold_table_header(line)
+            and index + 1 < len(lines)
+            and _is_table_separator(lines[index + 1])
+            and _is_table_data_row(previous_nonempty_line)
+        ):
+            skip_table_separator = True
+            continue
         kept_lines.append(line)
+        if stripped:
+            previous_nonempty_line = line
 
     cleaned = "\n".join(kept_lines)
     return BLANK_LINES_PATTERN.sub("\n\n", cleaned).strip()
