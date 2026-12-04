@@ -3,7 +3,7 @@ from functools import lru_cache
 import logging
 from pathlib import Path
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 import yaml
 
 from app.core.config import settings
@@ -14,8 +14,21 @@ _CORE_ANSWER_FIELDS = {"answer", "sources", "urgency_flag", "notices"}
 
 class EmergencyConfig(BaseModel):
     keywords: list[str] = Field(default_factory=list)
-    message: str
-    source: str
+    message: str | None = None
+    source: str | None = None
+
+    @model_validator(mode="after")
+    def require_message_and_source_for_keywords(self):
+        if self.keywords and (self.message is None or self.source is None):
+            raise ValueError("Emergency message and source are required when keywords are set")
+        return self
+
+
+class IngestConfig(BaseModel):
+    source_dir: str = "data/raw_pdfs"
+    chunk_size: int = 600
+    chunk_overlap: int = 100
+    header_levels: int = 3
 
 
 class MessagesConfig(BaseModel):
@@ -46,6 +59,7 @@ class DomainProfile(BaseModel):
     default_category: str | None = None
     system_instruction: str           # Đã đọc từ prompt_file khi load
     emergency: EmergencyConfig
+    ingest: IngestConfig = Field(default_factory=IngestConfig)
     messages: MessagesConfig
     labels: LabelsConfig
     answer_schema: dict[str, dict]    # Spec trường bổ sung, dùng bởi schema_factory

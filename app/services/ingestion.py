@@ -9,15 +9,16 @@ from langchain_text_splitters import (
 )
 
 from app.core.exceptions import AppBaseException
+from app.domain.profile import get_profile
 
-# Tầng 1 (cấu trúc): cấp tiêu đề cần băm. Key là tên trường lưu trong metadata "headers".
-#hmm.. khai báo các Constants - mẫu nhận diện (là các cụm in hoa có gạch ngang đáy)
-HEADERS_TO_SPLIT_ON = [
-    ("#", "h1"),
-    ("##", "h2"),
-    ("###", "h3"),
-]
-HEADER_KEYS = [key for _, key in HEADERS_TO_SPLIT_ON]
+
+def _header_configuration() -> tuple[list[tuple[str, str]], list[str]]:
+    header_levels = get_profile().ingest.header_levels
+    HEADERS_TO_SPLIT_ON = [
+        ("#" * level, f"h{level}") for level in range(1, header_levels + 1)
+    ]
+    HEADER_KEYS = [key for _, key in HEADERS_TO_SPLIT_ON]
+    return HEADERS_TO_SPLIT_ON, HEADER_KEYS
 
 # Dòng không phải tiêu đề, ngắn, lặp lại từ REPEAT_THRESHOLD lần trở lên được coi là header/footer chạy trang
 REPEAT_THRESHOLD = 5
@@ -32,6 +33,39 @@ HEADING_PATTERN = re.compile(r"^#{1,6}\s")
 EMPHASIS_PATTERN = re.compile(r"[*_`]+")
 BLANK_LINES_PATTERN = re.compile(r"\n{3,}")
 LEADING_PUNCTUATION_PATTERN = re.compile(r"^[\.\,\;\:\s]+")
+TABLE_HEADER_CELL_PATTERN = re.compile(r"\*\*.+\*\*")
+TABLE_SEPARATOR_CELL_PATTERN = re.compile(r":?-{3,}:?")
+
+
+def _table_cells(line: str) -> list[str]:
+    stripped = line.strip()
+    if not stripped.startswith("|") or not stripped.endswith("|"):
+        return []
+    return [cell.strip() for cell in stripped[1:-1].split("|")]
+
+
+def _is_bold_table_header(line: str) -> bool:
+    cells = _table_cells(line)
+    return bool(cells) and all(
+        TABLE_HEADER_CELL_PATTERN.fullmatch(cell) for cell in cells
+    )
+
+
+def _is_table_separator(line: str) -> bool:
+    cells = _table_cells(line)
+    return bool(cells) and all(
+        TABLE_SEPARATOR_CELL_PATTERN.fullmatch(cell) for cell in cells
+    )
+
+
+def _is_table_data_row(line: str) -> bool:
+    cells = _table_cells(line)
+    return (
+        bool(cells)
+        and any(cells)
+        and not _is_bold_table_header(line)
+        and not _is_table_separator(line)
+    )
 
 # định nghĩa hàm nhận diện dòng heading Markdown, use HEADING_PATTERN
 # (Bỏ qua tiêu đề (không cho vào diện xóa rác lặp lại) và giữ nguyên dấu # để Tầng 1 còn biết đường chia mục)
@@ -62,13 +96,29 @@ def clean_markdown_text(markdown: str) -> str:
     }
 
     kept_lines: list[str] = []
-    for line in lines:
+    skip_table_separator = False
+    previous_nonempty_line = ""
+    for index, line in enumerate(lines):
+        if skip_table_separator:
+            skip_table_separator = False
+            continue
+
         stripped = line.strip()
         if PAGE_NUMBER_PATTERN.match(stripped): # bắt các số trang từ pdf thành MD đang đứng riêng để xóa nó tránh nhiễu content, vector..
             continue
         if _is_repeat_candidate(line) and " ".join(stripped.split()).lower() in repeated_lines:
             continue
+        if (
+            _is_bold_table_header(line)
+            and index + 1 < len(lines)
+            and _is_table_separator(lines[index + 1])
+            and _is_table_data_row(previous_nonempty_line)
+        ):
+            skip_table_separator = True
+            continue
         kept_lines.append(line)
+        if stripped:
+            previous_nonempty_line = line
 
     cleaned = "\n".join(kept_lines)
     return BLANK_LINES_PATTERN.sub("\n\n", cleaned).strip()
@@ -91,14 +141,18 @@ def _clean_header_text(text: str) -> str:
 
 
 # 2 hàm dưới là setup và gắn breadcrumb vào content mỗi chunk
-def _build_breadcrumb(headers: dict[str, str]) -> str:
+def _build_breadcrumb(headers: dict[str, str], header_keys: list[str]) -> str:
     """Nối chuỗi phân cấp tiêu đề: 'Header 1 > Header 2 > Header 3'"""
-    return " > ".join(headers[key] for key in HEADER_KEYS if headers.get(key))
+    return " > ".join(headers[key] for key in header_keys if headers.get(key))
 
 
-def _with_breadcrumb(headers: dict[str, str], body: str) -> str:
+def _with_breadcrumb(
+    headers: dict[str, str],
+    body: str,
+    header_keys: list[str],
+) -> str:
     """Gắn breadcrumb vào đầu nội dung chunk để ngữ cảnh tiêu đề đi cùng văn bản khi embedding"""
-    breadcrumb = _build_breadcrumb(headers)
+    breadcrumb = _build_breadcrumb(headers, header_keys)
     if not breadcrumb:
         return f"Nội dung: {body}"
     return f"Tiêu đề: {breadcrumb}\nNội dung: {body}"
@@ -111,6 +165,7 @@ def chunk_markdown(
     chunk_overlap: int = 100,
 ) -> list[dict]:
     """Băm Markdown hai tầng: theo tiêu đề (tầng 1), rồi đệ quy theo độ dài (tầng 2)"""
+    HEADERS_TO_SPLIT_ON, HEADER_KEYS = _header_configuration()
     header_splitter = MarkdownHeaderTextSplitter(
         headers_to_split_on=HEADERS_TO_SPLIT_ON,
         strip_headers=True,
@@ -140,7 +195,7 @@ def chunk_markdown(
 
             chunks.append(
                 {
-                    "content": _with_breadcrumb(section_headers, body),
+                    "content": _with_breadcrumb(section_headers, body, HEADER_KEYS),
                     "metadata": {
                         "source": source,                   # Tên file PDF nguồn
                         "chunk_index": chunk_index,         # Thứ tự toàn cục của chunk trong tài liệu

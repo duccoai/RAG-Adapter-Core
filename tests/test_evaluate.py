@@ -24,6 +24,13 @@ def test_matches_expected_document_section_from_headers():
     assert not _matches_expected_section(match, ["BÀI 4. ĐAU HỌNG"])
 
 
+def test_matches_expected_document_section_from_h4():
+    match = {"metadata": {"headers": {"h4": "Liều dùng theo cân nặng"}}}
+
+    assert _matches_expected_section(match, ["Liều dùng theo cân nặng"])
+    assert not _matches_expected_section(match, ["Chống chỉ định"])
+
+
 def test_evaluation_metrics_and_refusal_rates():
     rows = [
         {"question": "first", "answerable": True, "expected_sections": ["Mục A"]},

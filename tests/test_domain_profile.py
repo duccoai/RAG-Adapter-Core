@@ -80,6 +80,35 @@ def test_get_profile_reads_prompt_and_caches(profile_config):
     assert profile_module.get_profile() is profile
 
 
+def test_get_profile_reads_source_dir_from_each_profile(profile_config, monkeypatch):
+    profile_path, _, _ = profile_config
+    first_data = yaml.safe_load(profile_path.read_text(encoding="utf-8"))
+    first_data["ingest"] = {"source_dir": "data/first-profile"}
+    profile_path.write_text(yaml.safe_dump(first_data), encoding="utf-8")
+
+    second_profile_dir = profile_path.parent.parent / "second"
+    second_profile_dir.mkdir()
+    (second_profile_dir / "system.md").write_text("Second prompt", encoding="utf-8")
+    second_data = {
+        **first_data,
+        "name": "second",
+        "prompt_file": "system.md",
+        "ingest": {"source_dir": "data/second-profile"},
+    }
+    (second_profile_dir / "profile.yaml").write_text(
+        yaml.safe_dump(second_data),
+        encoding="utf-8",
+    )
+
+    first_profile = profile_module.get_profile()
+    monkeypatch.setattr(settings, "DOMAIN_PROFILE", "second")
+    profile_module.get_profile.cache_clear()
+    second_profile = profile_module.get_profile()
+
+    assert first_profile.ingest.source_dir == "data/first-profile"
+    assert second_profile.ingest.source_dir == "data/second-profile"
+
+
 def test_get_profile_reads_channel_fields(profile_config):
     _, _, write_profile = profile_config
     write_profile(

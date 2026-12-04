@@ -1,6 +1,10 @@
+from types import SimpleNamespace
+
 import pymupdf
 import pytest
 
+from app.domain.profile import IngestConfig
+from app.services import ingestion
 from app.services.ingestion import (
     chunk_markdown,
     clean_markdown_text,
@@ -17,6 +21,47 @@ def test_clean_markdown_text_removes_running_lines_and_page_numbers():
     assert "Tài liệu nhà thuốc" not in cleaned
     assert "Trang 1" not in cleaned
     assert "Nội dung đoạn số 0." in cleaned
+
+
+def test_chunk_markdown_splits_h4_sections_and_cleans_repeated_table_header(
+    monkeypatch,
+):
+    monkeypatch.setattr(
+        ingestion,
+        "get_profile",
+        lambda: SimpleNamespace(ingest=IngestConfig(header_levels=4)),
+    )
+    table_header = "|**Tên thuốc**|**Liều dùng**|"
+    table_separator = "|---|---|"
+    markdown = (
+        "# Hướng dẫn\n"
+        "## Điều trị\n"
+        "### Thuốc\n"
+        "#### Liều thấp\n"
+        f"{table_header}\n"
+        f"{table_separator}\n"
+        "|Thuốc A|1 viên|\n"
+        f"{table_header}\n"
+        f"{table_separator}\n"
+        "|Thuốc B|2 viên|\n\n"
+        "#### Liều cao\n"
+        f"{table_header}\n"
+        f"{table_separator}\n"
+        "|Thuốc C|3 viên|"
+    )
+
+    cleaned = clean_markdown_text(markdown)
+    chunks = chunk_markdown(cleaned, source="guide.pdf")
+
+    assert cleaned.count(table_header) == 2
+    assert cleaned.count(table_separator) == 2
+    assert [chunk["metadata"]["headers"]["h4"] for chunk in chunks] == [
+        "Liều thấp",
+        "Liều cao",
+    ]
+    assert "Thuốc A" in chunks[0]["content"]
+    assert "Thuốc B" in chunks[0]["content"]
+    assert "Thuốc C" in chunks[1]["content"]
 
 
 def test_chunk_markdown_inherits_headers_and_builds_breadcrumb():

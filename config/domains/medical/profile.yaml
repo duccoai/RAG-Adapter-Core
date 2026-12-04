@@ -5,6 +5,12 @@ vector_table: medical_documents        # -> tên bảng pgvector
 default_category: tu_van_nha_thuoc     # -> category khi nạp tài liệu nếu không truyền
 prompt_file: prompts/system.md         # -> SYSTEM_INSTRUCTION
 
+ingest:
+  source_dir: data/raw_pdfs
+  chunk_size: 600
+  chunk_overlap: 100
+  header_levels: 3
+
 emergency:
   keywords:
     - tự tử
