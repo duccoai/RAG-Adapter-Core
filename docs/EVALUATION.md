@@ -6,7 +6,7 @@ Run date: **2026-12-01**
 Code revision at attempt: **`51d8929`**  
 Configured embedding model: **`gemini-embedding-001`**  
 Baseline requested: **chunk size 600, overlap 100, similarity threshold 0.5**  
-Dataset: **`eval/test.jsonl` (20 questions; 15 answerable, 5 out of scope)**
+Dataset: **`eval/medical/test.jsonl` (20 questions; 15 answerable, 5 out of scope)**
 
 The local PostgreSQL container was healthy. A read-only inventory found one
 source PDF with 913 indexed chunks in `medical_db`. The database does not store
@@ -26,11 +26,51 @@ were produced.** No database rows were changed, and no experimental database
 has been created or loaded. The threshold/chunk experiments and LLM review below
 are therefore pending; values are intentionally not estimated or fabricated.
 
+## Liturgy evaluation (2026-12-04)
+
+The liturgy question sets contain 40 Dev and 20 hold-out Test questions. Their
+answerable church sections are disjoint between splits. Each row has an
+`expected_sections` value matching an extracted `h4`, plus a reference answer
+and an evidence quote.
+
+| Split | Questions | Aggregation | Out of scope: outside domain | Out of scope: missing church |
+|---|---:|---:|---:|---:|
+| Dev | 40 | 4 | 7 | 8 |
+| Test | 20 | 4 | 3 | 2 |
+
+Both evaluator commands were attempted with `DOMAIN_PROFILE=liturgy` and
+threshold 0.5. They stopped on the first question with
+`relation "liturgy_documents" does not exist` in `medical_db`. The local
+PostgreSQL search failed after the query-embedding step returned. The local
+instance has no separate liturgy database, so no complete retrievals or
+metrics were produced. This is **not** a Gemini quota result; the failure was
+the missing table, and no metrics are estimated.
+
+Commands attempted from PowerShell:
+
+```powershell
+$env:DOMAIN_PROFILE = "liturgy"
+python scripts/evaluate.py --split dev --threshold 0.5
+python scripts/evaluate.py --split test --threshold 0.5
+Remove-Item Env:\DOMAIN_PROFILE
+```
+
+| Split | Retrievals completed | Overall Hit@3 / MRR | Outside-domain refusal rate | Missing-church refusal rate | Aggregation Hit@3 / MRR | Status |
+|---|---:|---|---|---|---|---|
+| Dev | 0/40 | chưa chạy | chưa chạy (0/7) | chưa chạy (0/8) | chưa chạy (0/4) | Blocked: missing `liturgy_documents` table |
+| Test | 0/20 | chưa chạy | chưa chạy (0/3) | chưa chạy (0/2) | chưa chạy (0/4) | Blocked: missing `liturgy_documents` table |
+
+Create and populate the liturgy index in a PostgreSQL database before rerunning
+these commands. The evaluator is read-only and does not ingest the PDF or
+create the missing table.
+
 ## Reproducible runs
 
 Run commands from the repository root with `.env` configured, the local
 PostgreSQL/pgvector container running, and embedding quota available. The
-evaluator always targets PostgreSQL on `localhost`. Threshold tuning uses Dev;
+evaluator reads `DOMAIN_PROFILE` from application settings and loads
+`eval/<DOMAIN_PROFILE>/<split>.jsonl`; it always targets PostgreSQL on
+`localhost`. Threshold tuning uses Dev;
 keep the Hold-out Test split out of parameter selection.
 
 ### Baseline
@@ -101,6 +141,11 @@ selected configuration on Test once.
   all answerable questions.
 - **p50/p95 latency**: query embedding plus PostgreSQL retrieval duration for
   all questions; excludes LLM generation.
+- **Out-of-scope subgroup refusal rates**: reported separately for
+  `outside_domain` and `missing_church`, using each group's no-context ratio.
+- **Aggregation subgroup Hit@3/MRR**: uses the same relevance rule as overall
+  metrics (any expected section matched in the top three); it does not measure
+  completeness across every expected section.
 
 Refusal metrics measure the retrieval stage's empty/non-empty context outcome,
 not whether the generated LLM answer actually refused.

@@ -2,12 +2,21 @@ import asyncio
 from datetime import datetime, timezone
 
 from scripts.evaluate import (
+    _dataset_path,
     _matches_expected_section,
     _percentile,
     _print_report,
     evaluate_questions,
     summarize_results,
 )
+
+
+def test_dataset_path_uses_domain_profile():
+    assert _dataset_path("dev", "medical").name == "dev.jsonl"
+    assert _dataset_path("dev", "medical").parent.name == "medical"
+    assert _dataset_path("test", "liturgy").as_posix().endswith(
+        "eval/liturgy/test.jsonl"
+    )
 
 
 def test_matches_expected_document_section_from_headers():
@@ -33,10 +42,21 @@ def test_matches_expected_document_section_from_h4():
 
 def test_evaluation_metrics_and_refusal_rates():
     rows = [
-        {"question": "first", "answerable": True, "expected_sections": ["Mục A"]},
+        {
+            "question": "first",
+            "answerable": True,
+            "expected_sections": ["Mục A"],
+            "question_type": "direct",
+        },
         {"question": "second", "answerable": True, "expected_sections": ["Mục A"]},
         {"question": "third", "answerable": True, "expected_sections": ["Mục A"]},
-        {"question": "out of scope", "answerable": False, "expected_sections": []},
+        {
+            "question": "out of scope",
+            "answerable": False,
+            "expected_sections": [],
+            "question_type": "out_of_scope",
+            "out_of_scope_reason": "outside_domain",
+        },
         {"question": "also out of scope", "answerable": False, "expected_sections": []},
     ]
     retrieved = {
@@ -59,12 +79,57 @@ def test_evaluation_metrics_and_refusal_rates():
     summary = summarize_results(results)
 
     assert calls == [(row["question"], 3, 0.42) for row in rows]
+    assert results[0]["question_type"] == "direct"
+    assert results[3]["out_of_scope_reason"] == "outside_domain"
     assert summary["hit_at_3"] == 2 / 3
     assert summary["mrr"] == (1 / 2 + 0 + 1) / 3
     assert summary["correct_refusal_rate"] == 1 / 2
     assert summary["false_refusal_rate"] == 1 / 3
     assert summary["p50_ms"] >= 0
     assert summary["p95_ms"] >= summary["p50_ms"]
+
+
+def test_group_report_separates_out_of_scope_reasons_and_aggregation(capsys):
+    results = [
+        {
+            "answerable": False,
+            "has_context": False,
+            "first_relevant_rank": None,
+            "question_type": "out_of_scope",
+            "out_of_scope_reason": "outside_domain",
+        },
+        {
+            "answerable": False,
+            "has_context": True,
+            "first_relevant_rank": None,
+            "question_type": "out_of_scope",
+            "out_of_scope_reason": "missing_church",
+        },
+        {
+            "answerable": True,
+            "has_context": True,
+            "first_relevant_rank": 2,
+            "question_type": "aggregation",
+            "out_of_scope_reason": None,
+        },
+        {
+            "answerable": True,
+            "has_context": True,
+            "first_relevant_rank": None,
+            "question_type": "aggregation",
+            "out_of_scope_reason": None,
+        },
+    ]
+
+    from scripts.evaluate import _print_group_report
+
+    _print_group_report(results)
+    output = capsys.readouterr().out
+
+    assert "Ngoài miền" in output
+    assert "Nhà thờ không có trong tài liệu" in output
+    assert "Aggregation" in output
+    assert "50.0%" in output
 
 
 def test_summary_uses_hit_mrr_and_refusal_rate_denominators():
@@ -108,6 +173,7 @@ def test_report_includes_run_metadata_and_threshold(capsys):
 
     _print_report(
         summary,
+        domain_profile="medical",
         split="test",
         database="medical_eval",
         threshold=0.42,
@@ -121,5 +187,6 @@ def test_report_includes_run_metadata_and_threshold(capsys):
     assert "abc1234" in output
     assert "embedding-model" in output
     assert "medical_eval" in output
+    assert "eval/medical/test.jsonl" in output
     assert "0.420" in output
     assert "Độ trễ p95" in output
