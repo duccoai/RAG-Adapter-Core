@@ -109,6 +109,8 @@ async def evaluate_questions(
                 "has_context": bool(matches),
                 "first_relevant_rank": min(relevant_ranks, default=None),
                 "latency_ms": latency_ms,
+                "question_type": row.get("question_type"),
+                "out_of_scope_reason": row.get("out_of_scope_reason"),
             }
         )
     return results
@@ -159,6 +161,73 @@ def summarize_results(results: Sequence[dict[str, Any]]) -> dict[str, float | in
     }
 
 
+def _print_group_report(results: Sequence[dict[str, Any]]) -> None:
+    rows: list[tuple[str, str, str, str, str]] = []
+    for reason, label in (
+        ("outside_domain", "Ngoài miền"),
+        ("missing_church", "Nhà thờ không có trong tài liệu"),
+    ):
+        group = [
+            result
+            for result in results
+            if not result["answerable"] and result["out_of_scope_reason"] == reason
+        ]
+        if group:
+            refusals = sum(not result["has_context"] for result in group)
+            rows.append(
+                (
+                    label,
+                    str(len(group)),
+                    "—",
+                    "—",
+                    f"{refusals / len(group):.1%} ({refusals}/{len(group)})",
+                )
+            )
+
+    aggregation = [
+        result
+        for result in results
+        if result["answerable"] and result["question_type"] == "aggregation"
+    ]
+    if aggregation:
+        hits = [
+            result
+            for result in aggregation
+            if result["first_relevant_rank"] is not None
+        ]
+        reciprocal_ranks = [
+            1 / result["first_relevant_rank"]
+            if result["first_relevant_rank"] is not None
+            else 0.0
+            for result in aggregation
+        ]
+        rows.append(
+            (
+                "Aggregation",
+                str(len(aggregation)),
+                f"{len(hits) / len(aggregation):.1%}",
+                f"{sum(reciprocal_ranks) / len(aggregation):.4f}",
+                "—",
+            )
+        )
+
+    if not rows:
+        return
+    labels = ("Nhóm", "Số câu", "Hit@3", "MRR", "Từ chối đúng")
+    widths = [
+        max(len(labels[index]), *(len(row[index]) for row in rows))
+        for index in range(len(labels))
+    ]
+    border = "+-" + "-+-".join("-" * width for width in widths) + "-+"
+    print("\nBáo cáo riêng theo nhóm:")
+    print(border)
+    print("| " + " | ".join(label.ljust(widths[i]) for i, label in enumerate(labels)) + " |")
+    print(border)
+    for row in rows:
+        print("| " + " | ".join(value.ljust(widths[i]) for i, value in enumerate(row)) + " |")
+    print(border)
+
+
 def _git_commit() -> str:
     return subprocess.run(
         ["git", "rev-parse", "--short", "HEAD"],
@@ -172,6 +241,7 @@ def _git_commit() -> str:
 def _print_report(
     summary: dict[str, float | int],
     *,
+    results: Sequence[dict[str, Any]] = (),
     domain_profile: str,
     split: str,
     database: str,
@@ -217,6 +287,7 @@ def _print_report(
     for label, value in rows:
         print(f"| {label:<{label_width}} | {value:<{value_width}} |")
     print(border)
+    _print_group_report(results)
 
 
 async def _run_local_evaluation(
@@ -272,6 +343,8 @@ def main() -> None:
     if not math.isfinite(args.threshold) or not -1 <= args.threshold <= 1:
         parser.error("--threshold phải là số hữu hạn trong khoảng -1 đến 1.")
 
+    if str(PROJECT_ROOT) not in sys.path:
+        sys.path.insert(0, str(PROJECT_ROOT))
     from app.core.config import settings
 
     domain_profile = settings.DOMAIN_PROFILE
@@ -282,6 +355,7 @@ def main() -> None:
     )
     _print_report(
         summarize_results(results),
+        results=results,
         domain_profile=domain_profile,
         split=args.split,
         database=database,

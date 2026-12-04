@@ -42,10 +42,21 @@ def test_matches_expected_document_section_from_h4():
 
 def test_evaluation_metrics_and_refusal_rates():
     rows = [
-        {"question": "first", "answerable": True, "expected_sections": ["Mục A"]},
+        {
+            "question": "first",
+            "answerable": True,
+            "expected_sections": ["Mục A"],
+            "question_type": "direct",
+        },
         {"question": "second", "answerable": True, "expected_sections": ["Mục A"]},
         {"question": "third", "answerable": True, "expected_sections": ["Mục A"]},
-        {"question": "out of scope", "answerable": False, "expected_sections": []},
+        {
+            "question": "out of scope",
+            "answerable": False,
+            "expected_sections": [],
+            "question_type": "out_of_scope",
+            "out_of_scope_reason": "outside_domain",
+        },
         {"question": "also out of scope", "answerable": False, "expected_sections": []},
     ]
     retrieved = {
@@ -68,12 +79,57 @@ def test_evaluation_metrics_and_refusal_rates():
     summary = summarize_results(results)
 
     assert calls == [(row["question"], 3, 0.42) for row in rows]
+    assert results[0]["question_type"] == "direct"
+    assert results[3]["out_of_scope_reason"] == "outside_domain"
     assert summary["hit_at_3"] == 2 / 3
     assert summary["mrr"] == (1 / 2 + 0 + 1) / 3
     assert summary["correct_refusal_rate"] == 1 / 2
     assert summary["false_refusal_rate"] == 1 / 3
     assert summary["p50_ms"] >= 0
     assert summary["p95_ms"] >= summary["p50_ms"]
+
+
+def test_group_report_separates_out_of_scope_reasons_and_aggregation(capsys):
+    results = [
+        {
+            "answerable": False,
+            "has_context": False,
+            "first_relevant_rank": None,
+            "question_type": "out_of_scope",
+            "out_of_scope_reason": "outside_domain",
+        },
+        {
+            "answerable": False,
+            "has_context": True,
+            "first_relevant_rank": None,
+            "question_type": "out_of_scope",
+            "out_of_scope_reason": "missing_church",
+        },
+        {
+            "answerable": True,
+            "has_context": True,
+            "first_relevant_rank": 2,
+            "question_type": "aggregation",
+            "out_of_scope_reason": None,
+        },
+        {
+            "answerable": True,
+            "has_context": True,
+            "first_relevant_rank": None,
+            "question_type": "aggregation",
+            "out_of_scope_reason": None,
+        },
+    ]
+
+    from scripts.evaluate import _print_group_report
+
+    _print_group_report(results)
+    output = capsys.readouterr().out
+
+    assert "Ngoài miền" in output
+    assert "Nhà thờ không có trong tài liệu" in output
+    assert "Aggregation" in output
+    assert "50.0%" in output
 
 
 def test_summary_uses_hit_mrr_and_refusal_rate_denominators():
