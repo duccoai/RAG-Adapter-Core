@@ -11,6 +11,9 @@ ingest:
   chunk_overlap: 100
   header_levels: 3
 
+retrieval:
+  similarity_threshold: 0.50
+
 emergency:
   keywords:
     - tự tử

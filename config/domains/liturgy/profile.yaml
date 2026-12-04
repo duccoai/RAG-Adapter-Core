@@ -10,6 +10,9 @@ ingest:
   chunk_overlap: 100
   header_levels: 4
 
+retrieval:
+  similarity_threshold: 0.50
+
 emergency:
   keywords: []
 

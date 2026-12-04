@@ -46,6 +46,12 @@ class Settings(BaseSettings):
     EMBEDDING_BATCH_TIMEOUT: float = 20.0  # Timeout cho mỗi batch nạp tài liệu nền
     GEMINI_REQUEST_TIMEOUT: float = 30.0   # Timeout cho mỗi lần gọi model Gemini
     ANSWER_TOTAL_TIMEOUT: float = 100.0    # Deadline tổng: truy xuất + tối đa 3 lần gọi model
+    SIMILARITY_THRESHOLD: float | None = Field(
+        default=None,
+        ge=0.0,
+        le=1.0,
+        description="Ghi đè ngưỡng cosine similarity; không set thì dùng retrieval.similarity_threshold của domain profile",
+    )
 
     # Database Configuration fields read from .env
     POSTGRES_SERVER: str = "localhost"
