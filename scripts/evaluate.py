@@ -290,11 +290,8 @@ def _print_report(
     _print_group_report(results)
 
 
-async def _run_local_evaluation(
-    rows: Sequence[dict[str, Any]],
-    threshold: float,
-    database: str | None,
-) -> tuple[list[dict[str, Any]], str, str]:
+def configure_local_database(database: str | None) -> None:
+    """Trỏ cấu hình PostgreSQL về localhost (và database tùy chọn) trước khi dùng pgvector."""
     os.environ["POSTGRES_SERVER"] = "localhost"
     if database:
         os.environ["POSTGRES_DB"] = database
@@ -302,12 +299,23 @@ async def _run_local_evaluation(
         sys.path.insert(0, str(PROJECT_ROOT))
 
     from app.core.config import settings
-    from app.db.pgvector_store import close_db_pool
-    from app.services.rag_engine import retrieve_contexts
 
     settings.POSTGRES_SERVER = "localhost"
     if database:
         settings.POSTGRES_DB = database
+
+
+async def _run_local_evaluation(
+    rows: Sequence[dict[str, Any]],
+    threshold: float,
+    database: str | None,
+) -> tuple[list[dict[str, Any]], str, str]:
+    configure_local_database(database)
+
+    from app.core.config import settings
+    from app.db.pgvector_store import close_db_pool
+    from app.services.rag_engine import retrieve_contexts
+
     try:
         results = await evaluate_questions(rows, retrieve_contexts, threshold)
     finally:
