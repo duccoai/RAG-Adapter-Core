@@ -2,12 +2,21 @@ import asyncio
 from datetime import datetime, timezone
 
 from scripts.evaluate import (
+    _dataset_path,
     _matches_expected_section,
     _percentile,
     _print_report,
     evaluate_questions,
     summarize_results,
 )
+
+
+def test_dataset_path_uses_domain_profile():
+    assert _dataset_path("dev", "medical").name == "dev.jsonl"
+    assert _dataset_path("dev", "medical").parent.name == "medical"
+    assert _dataset_path("test", "liturgy").as_posix().endswith(
+        "eval/liturgy/test.jsonl"
+    )
 
 
 def test_matches_expected_document_section_from_headers():
@@ -108,6 +117,7 @@ def test_report_includes_run_metadata_and_threshold(capsys):
 
     _print_report(
         summary,
+        domain_profile="medical",
         split="test",
         database="medical_eval",
         threshold=0.42,
@@ -121,5 +131,6 @@ def test_report_includes_run_metadata_and_threshold(capsys):
     assert "abc1234" in output
     assert "embedding-model" in output
     assert "medical_eval" in output
+    assert "eval/medical/test.jsonl" in output
     assert "0.420" in output
     assert "Độ trễ p95" in output

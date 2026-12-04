@@ -59,6 +59,10 @@ def load_dataset(path: Path) -> list[dict[str, Any]]:
     return rows
 
 
+def _dataset_path(split: str, domain_profile: str) -> Path:
+    return PROJECT_ROOT / "eval" / domain_profile / f"{split}.jsonl"
+
+
 def _normalize_section(value: str) -> str:
     return " ".join(unicodedata.normalize("NFC", value).casefold().split())
 
@@ -168,6 +172,7 @@ def _git_commit() -> str:
 def _print_report(
     summary: dict[str, float | int],
     *,
+    domain_profile: str,
     split: str,
     database: str,
     threshold: float,
@@ -182,7 +187,7 @@ def _print_report(
         ("Mã commit", commit),
         ("Model embedding", embedding_model),
         ("PostgreSQL database", database),
-        ("Tập dữ liệu", f"eval/{split}.jsonl"),
+        ("Tập dữ liệu", f"eval/{domain_profile}/{split}.jsonl"),
         ("Ngưỡng similarity", f"{threshold:.3f}"),
         ("Số câu hỏi", str(summary["question_count"])),
         (
@@ -267,13 +272,17 @@ def main() -> None:
     if not math.isfinite(args.threshold) or not -1 <= args.threshold <= 1:
         parser.error("--threshold phải là số hữu hạn trong khoảng -1 đến 1.")
 
-    dataset_path = PROJECT_ROOT / "eval" / f"{args.split}.jsonl"
+    from app.core.config import settings
+
+    domain_profile = settings.DOMAIN_PROFILE
+    dataset_path = _dataset_path(args.split, domain_profile)
     dataset = load_dataset(dataset_path)
     results, embedding_model, database = asyncio.run(
         _run_local_evaluation(dataset, args.threshold, args.database)
     )
     _print_report(
         summarize_results(results),
+        domain_profile=domain_profile,
         split=args.split,
         database=database,
         threshold=args.threshold,

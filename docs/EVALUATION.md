@@ -6,7 +6,7 @@ Run date: **2026-12-01**
 Code revision at attempt: **`51d8929`**  
 Configured embedding model: **`gemini-embedding-001`**  
 Baseline requested: **chunk size 600, overlap 100, similarity threshold 0.5**  
-Dataset: **`eval/test.jsonl` (20 questions; 15 answerable, 5 out of scope)**
+Dataset: **`eval/medical/test.jsonl` (20 questions; 15 answerable, 5 out of scope)**
 
 The local PostgreSQL container was healthy. A read-only inventory found one
 source PDF with 913 indexed chunks in `medical_db`. The database does not store
@@ -30,7 +30,9 @@ are therefore pending; values are intentionally not estimated or fabricated.
 
 Run commands from the repository root with `.env` configured, the local
 PostgreSQL/pgvector container running, and embedding quota available. The
-evaluator always targets PostgreSQL on `localhost`. Threshold tuning uses Dev;
+evaluator reads `DOMAIN_PROFILE` from application settings and loads
+`eval/<DOMAIN_PROFILE>/<split>.jsonl`; it always targets PostgreSQL on
+`localhost`. Threshold tuning uses Dev;
 keep the Hold-out Test split out of parameter selection.
 
 ### Baseline
