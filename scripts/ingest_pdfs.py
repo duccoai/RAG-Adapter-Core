@@ -16,7 +16,7 @@ from app.db.pgvector_store import (
     close_db_pool,
     init_vector_db,
 )
-from app.domain.profile import get_profile
+from app.domain.profile import IngestConfig, get_profile
 from app.services.ingestion import extract_and_chunk_pdf
 from app.services.rag_engine import (
     replace_document_source,
@@ -25,7 +25,7 @@ from app.services.rag_engine import (
 
 logger = logging.getLogger(__name__)
 
-RAW_PDF_DIR = Path("data/raw_pdfs")
+RAW_PDF_DIR: Path | None = None
 
 FileStatus = Literal["success", "failed", "skipped"]
 STATUS_LABELS: dict[str, str] = {"success": "thành công", "failed": "thất bại", "skipped": "bỏ qua"}
@@ -126,19 +126,28 @@ def _print_report(results: list[FileIngestResult], total_time: float) -> None:
 
 async def run_ingestion_pipeline(
     default_category: str | None = None,
-    chunk_size: int = 600,
-    chunk_overlap: int = 100,
+    chunk_size: int | None = None,
+    chunk_overlap: int | None = None,
 ) -> list[FileIngestResult]:
+    profile = get_profile() if RAW_PDF_DIR is None or default_category is None else None
     if default_category is None:
-        default_category = get_profile().default_category
+        default_category = profile.default_category
+    ingest_config = getattr(
+        profile,
+        "ingest",
+        IngestConfig(source_dir=str(RAW_PDF_DIR or "data/raw_pdfs")),
+    )
+    source_dir = RAW_PDF_DIR or Path(ingest_config.source_dir)
+    chunk_size = ingest_config.chunk_size if chunk_size is None else chunk_size
+    chunk_overlap = ingest_config.chunk_overlap if chunk_overlap is None else chunk_overlap
 
-    if not RAW_PDF_DIR.exists():
-        print(f"❌ Không tìm thấy thư mục: {RAW_PDF_DIR.resolve()}")
+    if not source_dir.exists():
+        print(f"❌ Không tìm thấy thư mục: {source_dir.resolve()}")
         return []
 
-    pdf_files = sorted(RAW_PDF_DIR.glob("*.pdf"))
+    pdf_files = sorted(source_dir.glob("*.pdf"))
     if not pdf_files:
-        print(f"⚠️ Thư mục {RAW_PDF_DIR} đang trống.")
+        print(f"⚠️ Thư mục {source_dir} đang trống.")
         return []
 
     print(f"🚀 Khởi tạo Vector DB & chuẩn bị xử lý {len(pdf_files)} file PDF...\n")
@@ -200,12 +209,21 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Nạp PDF vào PostgreSQL/pgvector.")
     parser.add_argument("--database", help="Tên database PostgreSQL cần nạp.")
     parser.add_argument("--category", help="Category gắn cho các PDF (mặc định lấy từ domain profile).")
-    parser.add_argument("--chunk-size", type=int, default=600)
-    parser.add_argument("--chunk-overlap", type=int, default=100)
+    parser.add_argument("--chunk-size", type=int)
+    parser.add_argument("--chunk-overlap", type=int)
     args = parser.parse_args()
-    if args.chunk_size <= 0:
+    ingest_config = get_profile().ingest
+    chunk_size = (
+        ingest_config.chunk_size if args.chunk_size is None else args.chunk_size
+    )
+    chunk_overlap = (
+        ingest_config.chunk_overlap
+        if args.chunk_overlap is None
+        else args.chunk_overlap
+    )
+    if chunk_size <= 0:
         parser.error("--chunk-size phải lớn hơn 0.")
-    if args.chunk_overlap < 0 or args.chunk_overlap >= args.chunk_size:
+    if chunk_overlap < 0 or chunk_overlap >= chunk_size:
         parser.error("--chunk-overlap phải từ 0 đến nhỏ hơn --chunk-size.")
     if args.database:
         if args.database.casefold() == settings.POSTGRES_DB.casefold():
@@ -215,8 +233,8 @@ if __name__ == "__main__":
     run_results = asyncio.run(
         run_ingestion_pipeline(
             default_category=args.category,
-            chunk_size=args.chunk_size,
-            chunk_overlap=args.chunk_overlap,
+            chunk_size=chunk_size,
+            chunk_overlap=chunk_overlap,
         )
     )
     # Trả mã thoát khác 0 nếu có file thất bại để CI/cron phát hiện được

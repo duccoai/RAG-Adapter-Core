@@ -9,15 +9,16 @@ from langchain_text_splitters import (
 )
 
 from app.core.exceptions import AppBaseException
+from app.domain.profile import get_profile
 
-# Tầng 1 (cấu trúc): cấp tiêu đề cần băm. Key là tên trường lưu trong metadata "headers".
-#hmm.. khai báo các Constants - mẫu nhận diện (là các cụm in hoa có gạch ngang đáy)
-HEADERS_TO_SPLIT_ON = [
-    ("#", "h1"),
-    ("##", "h2"),
-    ("###", "h3"),
-]
-HEADER_KEYS = [key for _, key in HEADERS_TO_SPLIT_ON]
+
+def _header_configuration() -> tuple[list[tuple[str, str]], list[str]]:
+    header_levels = get_profile().ingest.header_levels
+    HEADERS_TO_SPLIT_ON = [
+        ("#" * level, f"h{level}") for level in range(1, header_levels + 1)
+    ]
+    HEADER_KEYS = [key for _, key in HEADERS_TO_SPLIT_ON]
+    return HEADERS_TO_SPLIT_ON, HEADER_KEYS
 
 # Dòng không phải tiêu đề, ngắn, lặp lại từ REPEAT_THRESHOLD lần trở lên được coi là header/footer chạy trang
 REPEAT_THRESHOLD = 5
@@ -91,14 +92,18 @@ def _clean_header_text(text: str) -> str:
 
 
 # 2 hàm dưới là setup và gắn breadcrumb vào content mỗi chunk
-def _build_breadcrumb(headers: dict[str, str]) -> str:
+def _build_breadcrumb(headers: dict[str, str], header_keys: list[str]) -> str:
     """Nối chuỗi phân cấp tiêu đề: 'Header 1 > Header 2 > Header 3'"""
-    return " > ".join(headers[key] for key in HEADER_KEYS if headers.get(key))
+    return " > ".join(headers[key] for key in header_keys if headers.get(key))
 
 
-def _with_breadcrumb(headers: dict[str, str], body: str) -> str:
+def _with_breadcrumb(
+    headers: dict[str, str],
+    body: str,
+    header_keys: list[str],
+) -> str:
     """Gắn breadcrumb vào đầu nội dung chunk để ngữ cảnh tiêu đề đi cùng văn bản khi embedding"""
-    breadcrumb = _build_breadcrumb(headers)
+    breadcrumb = _build_breadcrumb(headers, header_keys)
     if not breadcrumb:
         return f"Nội dung: {body}"
     return f"Tiêu đề: {breadcrumb}\nNội dung: {body}"
@@ -111,6 +116,7 @@ def chunk_markdown(
     chunk_overlap: int = 100,
 ) -> list[dict]:
     """Băm Markdown hai tầng: theo tiêu đề (tầng 1), rồi đệ quy theo độ dài (tầng 2)"""
+    HEADERS_TO_SPLIT_ON, HEADER_KEYS = _header_configuration()
     header_splitter = MarkdownHeaderTextSplitter(
         headers_to_split_on=HEADERS_TO_SPLIT_ON,
         strip_headers=True,
@@ -140,7 +146,7 @@ def chunk_markdown(
 
             chunks.append(
                 {
-                    "content": _with_breadcrumb(section_headers, body),
+                    "content": _with_breadcrumb(section_headers, body, HEADER_KEYS),
                     "metadata": {
                         "source": source,                   # Tên file PDF nguồn
                         "chunk_index": chunk_index,         # Thứ tự toàn cục của chunk trong tài liệu
