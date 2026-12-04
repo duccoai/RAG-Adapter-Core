@@ -220,6 +220,33 @@ def test_example_profile_channel_formatting_uses_configured_label(
     assert "Mức độ ưu tiên: high" in result_to_text(result)
 
 
+def test_liturgy_profile_loads_requested_configuration(monkeypatch):
+    domain_root = Path(__file__).resolve().parents[1] / "config" / "domains"
+    monkeypatch.setattr(settings, "DOMAIN_PROFILE", "liturgy")
+    monkeypatch.setattr(settings, "DOMAIN_PROFILE_DIR", str(domain_root))
+    profile_module.get_profile.cache_clear()
+    try:
+        profile = profile_module.get_profile()
+    finally:
+        profile_module.get_profile.cache_clear()
+
+    assert profile.name == "liturgy"
+    assert profile.vector_table == "liturgy_documents"
+    assert profile.default_category == "gio_le_tphcm"
+    assert profile.ingest.model_dump() == {
+        "source_dir": "data/raw_pdfs/liturgy",
+        "chunk_size": 1500,
+        "chunk_overlap": 100,
+        "header_levels": 4,
+    }
+    assert profile.emergency.keywords == []
+    assert set(profile.answer_schema) == {"disclaimer"}
+    assert profile.channel_fields == []
+    assert "24 giờ (HH:MM)" in profile.system_instruction
+    assert "Thứ Bảy sau 16:00" in profile.system_instruction
+    assert "nhà thờ được hỏi không có trong Context" in profile.system_instruction
+
+
 @pytest.mark.parametrize("reserved_field", ["answer", "sources", "urgency_flag", "notices"])
 def test_get_profile_rejects_core_answer_fields(profile_config, reserved_field):
     profile_path, _, write_profile = profile_config

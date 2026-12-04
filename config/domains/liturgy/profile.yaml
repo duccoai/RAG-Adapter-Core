@@ -1,0 +1,37 @@
+name: liturgy
+display_name: Trợ lý Phụng vụ
+vector_table: liturgy_documents
+default_category: gio_le_tphcm
+prompt_file: prompts/system.md
+
+ingest:
+  source_dir: data/raw_pdfs/liturgy
+  chunk_size: 1500
+  chunk_overlap: 100
+  header_levels: 4
+
+emergency:
+  keywords: []
+
+messages:
+  no_context: >-
+    Xin lỗi, tôi chưa tìm thấy thông tin phù hợp trong tài liệu phụng vụ hiện có.
+  default_citation_source: "Tài liệu phụng vụ"
+  retrieval_deadline_exceeded: "Đã hết thời gian chờ khi tra cứu thông tin phụng vụ."
+  retrieval_timeout: "Tra cứu thông tin phụng vụ quá thời gian cho phép ({timeout:.1f}s)."
+  disclaimer: >-
+    Thông tin mang tính tham khảo; vui lòng đối chiếu với thông báo chính thức của giáo xứ.
+  min_answer_chars: 10
+
+labels:
+  sources: "Nguồn tham khảo:"
+  context: "Nội dung tài liệu:"
+  question: "Câu hỏi:"
+  history: "Lịch sử trao đổi gần đây:"
+
+answer_schema:
+  disclaimer:
+    type: string
+    description: Lưu ý về tính tham khảo của thông tin phụng vụ
+
+channel_fields: []
