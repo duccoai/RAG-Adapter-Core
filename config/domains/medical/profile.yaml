@@ -12,7 +12,7 @@ ingest:
   header_levels: 3
 
 retrieval:
-  similarity_threshold: 0.50
+  similarity_threshold: 0.68
 
 emergency:
   keywords:

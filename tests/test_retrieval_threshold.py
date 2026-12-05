@@ -76,13 +76,16 @@ def test_get_profile_rejects_invalid_threshold_from_yaml(tmp_path, monkeypatch, 
         profile_module.get_profile.cache_clear()
 
 
-@pytest.mark.parametrize("name", ["medical", "liturgy", "_example"])
-def test_real_profiles_declare_initial_threshold(monkeypatch, name):
+@pytest.mark.parametrize(
+    ("name", "expected_threshold"),
+    [("medical", 0.68), ("liturgy", 0.64), ("_example", 0.50)],
+)
+def test_real_profiles_declare_initial_threshold(monkeypatch, name, expected_threshold):
     monkeypatch.setattr(settings, "DOMAIN_PROFILE_DIR", str(REAL_DOMAIN_ROOT))
     monkeypatch.setattr(settings, "DOMAIN_PROFILE", name)
     profile_module.get_profile.cache_clear()
     try:
-        assert get_profile().retrieval.similarity_threshold == 0.50
+        assert get_profile().retrieval.similarity_threshold == expected_threshold
     finally:
         profile_module.get_profile.cache_clear()
 
