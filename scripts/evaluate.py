@@ -290,11 +290,8 @@ def _print_report(
     _print_group_report(results)
 
 
-async def _run_local_evaluation(
-    rows: Sequence[dict[str, Any]],
-    threshold: float,
-    database: str | None,
-) -> tuple[list[dict[str, Any]], str, str]:
+def configure_local_database(database: str | None) -> None:
+    """Trỏ cấu hình PostgreSQL về localhost (và database tùy chọn) trước khi dùng pgvector."""
     os.environ["POSTGRES_SERVER"] = "localhost"
     if database:
         os.environ["POSTGRES_DB"] = database
@@ -302,12 +299,23 @@ async def _run_local_evaluation(
         sys.path.insert(0, str(PROJECT_ROOT))
 
     from app.core.config import settings
-    from app.db.pgvector_store import close_db_pool
-    from app.services.rag_engine import retrieve_contexts
 
     settings.POSTGRES_SERVER = "localhost"
     if database:
         settings.POSTGRES_DB = database
+
+
+async def _run_local_evaluation(
+    rows: Sequence[dict[str, Any]],
+    threshold: float,
+    database: str | None,
+) -> tuple[list[dict[str, Any]], str, str]:
+    configure_local_database(database)
+
+    from app.core.config import settings
+    from app.db.pgvector_store import close_db_pool
+    from app.services.rag_engine import retrieve_contexts
+
     try:
         results = await evaluate_questions(rows, retrieve_contexts, threshold)
     finally:
@@ -332,26 +340,33 @@ def main() -> None:
     parser.add_argument(
         "--threshold",
         type=float,
-        default=0.5,
-        help="Ngưỡng similarity truyền vào retrieve_contexts (mặc định: 0.5).",
+        default=None,
+        help=(
+            "Ngưỡng similarity truyền vào retrieve_contexts. Không truyền thì dùng "
+            "SIMILARITY_THRESHOLD hoặc retrieval.similarity_threshold của domain profile."
+        ),
     )
     parser.add_argument(
         "--database",
         help="Tên PostgreSQL database trên localhost (mặc định lấy từ cấu hình .env).",
     )
     args = parser.parse_args()
-    if not math.isfinite(args.threshold) or not -1 <= args.threshold <= 1:
+    if args.threshold is not None and (
+        not math.isfinite(args.threshold) or not -1 <= args.threshold <= 1
+    ):
         parser.error("--threshold phải là số hữu hạn trong khoảng -1 đến 1.")
 
     if str(PROJECT_ROOT) not in sys.path:
         sys.path.insert(0, str(PROJECT_ROOT))
     from app.core.config import settings
+    from app.services.rag_engine import resolve_similarity_threshold
 
+    threshold = resolve_similarity_threshold(args.threshold)
     domain_profile = settings.DOMAIN_PROFILE
     dataset_path = _dataset_path(args.split, domain_profile)
     dataset = load_dataset(dataset_path)
     results, embedding_model, database = asyncio.run(
-        _run_local_evaluation(dataset, args.threshold, args.database)
+        _run_local_evaluation(dataset, threshold, args.database)
     )
     _print_report(
         summarize_results(results),
@@ -359,7 +374,7 @@ def main() -> None:
         domain_profile=domain_profile,
         split=args.split,
         database=database,
-        threshold=args.threshold,
+        threshold=threshold,
         embedding_model=embedding_model,
         commit=_git_commit(),
         run_at=datetime.now().astimezone(),

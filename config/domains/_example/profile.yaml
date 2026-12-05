@@ -4,6 +4,9 @@ vector_table: support_documents
 default_category: technical_support
 prompt_file: prompts/system.md
 
+retrieval:
+  similarity_threshold: 0.50
+
 emergency:
   keywords:
     - mất dữ liệu

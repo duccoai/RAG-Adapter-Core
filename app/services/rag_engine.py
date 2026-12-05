@@ -178,22 +178,34 @@ async def replace_document_source(source: str, chunks: list[dict]) -> tuple[int,
     return await replace_source_chunks(source=source, chunks=chunks, embeddings=vectors)
 
 
+def resolve_similarity_threshold(similarity_threshold: float | None = None) -> float:
+    """Thứ tự ưu tiên: tham số truyền vào -> SIMILARITY_THRESHOLD (môi trường) -> retrieval.similarity_threshold của domain profile."""
+    if similarity_threshold is not None:
+        return similarity_threshold
+    if settings.SIMILARITY_THRESHOLD is not None:
+        return settings.SIMILARITY_THRESHOLD
+    return get_profile().retrieval.similarity_threshold
+
+
 async def retrieve_contexts(
     query: str,
     top_k: int = 3,
-    similarity_threshold: float = 0.5,
+    similarity_threshold: float | None = None,
     category_filter: str | None = None,
     retrieval_timeout: float = 6.0,
     deadline: float | None = None,
 ) -> list[dict]:
     """Luồng Query Realtime (Zalo Chat): Embed câu hỏi + Truy vấn HNSW trong giới hạn timeout.
+    similarity_threshold: None -> lấy theo resolve_similarity_threshold().
     deadline: thời điểm kết thúc tổng (time.monotonic). Nếu có, thời gian truy xuất không vượt quá phần còn lại."""
+    threshold = resolve_similarity_threshold(similarity_threshold)
+
     async def _run_retrieval() -> list[dict]:
         query_vector = await embed_queries(query)
         return await search_similar_vectors(
             query_vector=query_vector,
             top_k=top_k,
-            similarity_threshold=similarity_threshold,
+            similarity_threshold=threshold,
             category_filter=category_filter,
         )
 
@@ -395,7 +407,7 @@ def _format_retrieved_contexts(matches: list[dict]) -> list[str]:
 async def answer_query(
     query: str,
     top_k: int = 3,
-    similarity_threshold: float = 0.5,
+    similarity_threshold: float | None = None,
     category_filter: str | None = None,
     history: list[dict[str, str]] | None = None,
 ) -> AnswerBase:

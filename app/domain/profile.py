@@ -31,6 +31,10 @@ class IngestConfig(BaseModel):
     header_levels: int = 3
 
 
+class RetrievalConfig(BaseModel):
+    similarity_threshold: float = Field(default=0.50, ge=0.0, le=1.0)
+
+
 class MessagesConfig(BaseModel):
     no_context: str
     default_citation_source: str
@@ -60,6 +64,7 @@ class DomainProfile(BaseModel):
     system_instruction: str           # Đã đọc từ prompt_file khi load
     emergency: EmergencyConfig
     ingest: IngestConfig = Field(default_factory=IngestConfig)
+    retrieval: RetrievalConfig = Field(default_factory=RetrievalConfig)
     messages: MessagesConfig
     labels: LabelsConfig
     answer_schema: dict[str, dict]    # Spec trường bổ sung, dùng bởi schema_factory
