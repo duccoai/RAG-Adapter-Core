@@ -37,6 +37,7 @@ class Settings(BaseSettings):
             "gemini-3.1-flash-lite",
         ]
     )
+    QUERY_REWRITE_ENABLED: bool = False
     EMBEDDING_DIMENSIONS: int = 768        # Chuẩn Matryoshka tối ưu HNSW (< 2000d)
     EMBEDDING_BATCH_SIZE: int = 64         # Số chunks tối đa mỗi request API (50-100 để tránh 429)
     EMBEDDING_MAX_CONCURRENCY: int = 1     # Số batch chạy song song (1 = tuần tự, tránh dồn request)

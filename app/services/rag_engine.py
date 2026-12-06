@@ -52,6 +52,8 @@ LLM_MODELS = settings.LLM_MODELS
 RETRYABLE_STATUS_CODES = {503, 504}
 MAX_MODEL_ATTEMPTS = 2
 RETRY_BACKOFF_MAX_SECONDS = 0.5
+QUERY_REWRITE_TIMEOUT_S = 3.0
+MAX_REWRITTEN_QUERY_CHARS = 1000
 
 # Lớp bảo vệ 1: lọc từ khóa cấp cứu để trả cảnh báo ngay, không tốn token gọi AI
 def check_input_guardrail(query: str) -> AnswerBase | None:
@@ -185,6 +187,72 @@ def resolve_similarity_threshold(similarity_threshold: float | None = None) -> f
     if settings.SIMILARITY_THRESHOLD is not None:
         return settings.SIMILARITY_THRESHOLD
     return get_profile().retrieval.similarity_threshold
+
+
+async def rewrite_query(
+    query: str,
+    history: list[dict[str, str]] | None,
+    deadline: float | None = None,
+) -> str:
+    """Viết lại câu hỏi nối tiếp để truy xuất độc lập; lỗi thì giữ nguyên câu hỏi gốc."""
+    if not history or not settings.QUERY_REWRITE_ENABLED:
+        return query
+
+    timeout = QUERY_REWRITE_TIMEOUT_S
+    if deadline is not None:
+        timeout = min(timeout, deadline - time.monotonic())
+    if timeout <= 0:
+        logger.warning("Không đủ thời gian trong deadline để viết lại câu hỏi")
+        return query
+
+    model = next(
+        (name for name in reversed(LLM_MODELS) if "lite" in name.casefold()),
+        LLM_MODELS[-1] if LLM_MODELS else None,
+    )
+    if model is None:
+        logger.warning("Không có model LLM để viết lại câu hỏi")
+        return query
+
+    prompt = (
+        f"{_format_history(history)}"
+        f"Câu hỏi cuối cùng: {query}"
+    )
+    try:
+        response = await asyncio.wait_for(
+            client.aio.models.generate_content(
+                model=model,
+                contents=prompt,
+                config=types.GenerateContentConfig(
+                    system_instruction=(
+                        "Viết lại câu hỏi cuối cùng thành một câu hỏi độc lập. "
+                        "Dựa vào lịch sử để thay đại từ bằng tên thực thể phù hợp. "
+                        "Giữ nguyên dấu tiếng Việt. Chỉ trả về duy nhất câu hỏi, "
+                        "không giải thích hoặc thêm nội dung khác."
+                    ),
+                    temperature=0,
+                    max_output_tokens=128,
+                ),
+            ),
+            timeout=timeout,
+        )
+        rewritten_query = (response.text or "").strip()
+    except Exception as exc:
+        logger.warning(
+            "Không viết lại được câu hỏi (model=%s, error=%s, code=%s): %s",
+            model,
+            type(exc).__name__,
+            getattr(exc, "code", None),
+            exc,
+        )
+        return query
+
+    if not rewritten_query or len(rewritten_query) > MAX_REWRITTEN_QUERY_CHARS:
+        logger.warning(
+            "Kết quả viết lại câu hỏi rỗng hoặc quá dài (length=%d)",
+            len(rewritten_query),
+        )
+        return query
+    return rewritten_query
 
 
 async def retrieve_contexts(
@@ -419,6 +487,8 @@ async def answer_query(
         return emergency_response
 
     deadline = time.monotonic() + settings.ANSWER_TOTAL_TIMEOUT
+
+    query = await rewrite_query(query, history, deadline=deadline)
 
     # Bước 2: Nhúng câu hỏi và truy vấn các đoạn tài liệu liên quan nhất từ PostgreSQL
     matches = await retrieve_contexts(
