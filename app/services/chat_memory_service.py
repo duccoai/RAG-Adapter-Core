@@ -43,7 +43,7 @@ async def answer_with_memory(
     message: str,
     category: str | None = None,
     top_k: int = 3,
-    similarity_threshold: float = 0.5,
+    similarity_threshold: float | None = None,
     persist_history: bool = True,
 ) -> AnswerBase:
     """Điều phối guardrail, memory, cache và RAG; callers may defer history persistence."""
