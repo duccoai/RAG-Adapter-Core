@@ -491,10 +491,14 @@ def _cited_by_answer(answer: str, matches: list[dict]) -> list[str]:
         title = _deepest_title(meta.get("headers"))
         if not title:
             continue
-        normalized_title = _normalize_source_key(title)
-        if not re.search(
-            rf"(?<!\w){re.escape(normalized_title)}(?!\w)",
-            normalized_answer,
+        title_variants = {
+            _normalize_source_key(title),
+            _normalize_source_key(re.sub(r"\s*\([^)]*\)", "", title).strip()),
+        }
+        if not any(
+            re.search(rf"(?<!\w){re.escape(variant)}(?!\w)", normalized_answer)
+            for variant in title_variants
+            if variant
         ):
             continue
 

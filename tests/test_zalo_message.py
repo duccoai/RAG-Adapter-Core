@@ -1,10 +1,13 @@
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 import app.channels.formatting as formatting
 import app.domain.schema_factory as schema_factory
+from app.core.config import settings
 from app.channels.formatting import result_to_text
+from app.domain import profile as profile_module
 from app.domain.profile import get_profile
 from app.schemas.answer import AnswerBase
 from app.schemas.medical import MedicalResponseSchema
@@ -181,6 +184,30 @@ def test_format_skips_compiled_document_link_for_no_context(monkeypatch):
 
     assert text == "No context\n\nSources:\n- Existing source"
     assert "Tài liệu tổng hợp" not in text
+
+
+def test_medical_sources_keep_legacy_format_without_repository_link(monkeypatch):
+    repo_root = Path(__file__).resolve().parents[1]
+    monkeypatch.setattr(settings, "DOMAIN_PROFILE", "medical")
+    monkeypatch.setattr(
+        settings,
+        "DOMAIN_PROFILE_DIR",
+        str(repo_root / "config" / "domains"),
+    )
+    profile_module.get_profile.cache_clear()
+    try:
+        profile = formatting.get_profile()
+        result = _result(sources=["Tài liệu y khoa"])
+
+        assert result_to_text(result) == (
+            f"{result.answer}\n\n"
+            f"{profile.labels.sources}\n- Tài liệu y khoa\n\n"
+            f"{profile.messages.disclaimer}"
+        )
+        assert profile.citation.document_label is None
+        assert profile.citation.document_url is None
+    finally:
+        profile_module.get_profile.cache_clear()
 
 
 def test_format_only_lists_unique_non_empty_sources_in_order():

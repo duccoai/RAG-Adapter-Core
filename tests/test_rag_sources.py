@@ -226,25 +226,41 @@ def test_generate_liturgy_answer_merges_answer_mentions_in_match_order():
     ]
 
 
-def test_answer_query_includes_linked_church_named_in_answer():
+def test_answer_query_includes_all_linked_churches_named_in_answer():
     matches = [
         _match(
             "liturgy.pdf",
-            headers={"h4": "Nhà thờ A"},
-            source_url="https://example.com/a",
-        )
+            headers={"h4": "Nhà thờ Mai Khôi (Quận 3)"},
+            source_url=(
+                "https://giothanhle.net/gio-le/nha-tho-mai-khoi-quan-3/"
+            ),
+        ),
+        _match(
+            "liturgy.pdf",
+            headers={"h4": "Nhà thờ Long Thạnh Mỹ"},
+            source_url=(
+                "https://giothanhle.net/gio-le/nha-tho-long-thanh-my/"
+            ),
+        ),
     ]
     mock_generate = AsyncMock(
         return_value=_response_with_sources(
             [],
-            answer="Giờ lễ tại Nhà thờ A được ghi trong tài liệu.",
+            answer="Bạn có thể đến nhà thờ Mai Khôi hoặc nhà thờ Long Thạnh Mỹ.",
         )
     )
     with patch.object(rag_engine, "retrieve_contexts", AsyncMock(return_value=matches)), \
             patch.object(rag_engine.client.aio.models, "generate_content", mock_generate):
-        result = asyncio.run(rag_engine.answer_query("giờ lễ nhà thờ A"))
+        result = asyncio.run(
+            rag_engine.answer_query("giờ lễ Mai Khôi và Long Thạnh Mỹ")
+        )
 
-    assert result.sources == ["Nhà thờ A: https://example.com/a"]
+    assert result.sources == [
+        "Nhà thờ Mai Khôi (Quận 3): "
+        "https://giothanhle.net/gio-le/nha-tho-mai-khoi-quan-3/",
+        "Nhà thờ Long Thạnh Mỹ: "
+        "https://giothanhle.net/gio-le/nha-tho-long-thanh-my/",
+    ]
 
 
 def test_generate_medical_answer_keeps_llm_verified_source_order():
