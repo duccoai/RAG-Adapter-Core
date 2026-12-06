@@ -45,9 +45,14 @@ def test_cache_key_changes_with_answer_schema_version(monkeypatch):
         "get_profile",
         lambda: SimpleNamespace(name="profile-one"),
     )
+    original_version = answer_schema.ANSWER_SCHEMA_VERSION
     first_key = chat_memory_service._cache_key("question", None, 3)
 
-    monkeypatch.setattr(answer_schema, "ANSWER_SCHEMA_VERSION", "v2")
+    monkeypatch.setattr(
+        answer_schema,
+        "ANSWER_SCHEMA_VERSION",
+        f"{original_version}-next",
+    )
     second_key = chat_memory_service._cache_key("question", None, 3)
 
     assert first_key != second_key
