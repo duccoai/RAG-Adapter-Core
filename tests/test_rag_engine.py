@@ -157,18 +157,40 @@ def test_rewrite_query_timeout_is_bounded_by_remaining_deadline(monkeypatch):
     mock_generate.assert_awaited_once()
 
 
-def test_answer_query_uses_rewritten_query_for_retrieval(monkeypatch):
+def test_answer_query_retrieves_with_rewrite_and_generates_with_original(
+    monkeypatch,
+    caplog,
+):
     monkeypatch.setattr(rag_engine.settings, "QUERY_REWRITE_ENABLED", True)
     history = [{"role": "user", "content": "Bệnh nhân tên An."}]
     mock_rewrite = AsyncMock(return_value="Câu hỏi đã viết lại")
-    mock_retrieve = AsyncMock(return_value=[])
-    with patch.object(rag_engine, "rewrite_query", mock_rewrite), \
-            patch.object(rag_engine, "retrieve_contexts", mock_retrieve):
-        asyncio.run(rag_engine.answer_query("Câu hỏi gốc", history=history))
+    mock_retrieve = AsyncMock(
+        return_value=[
+            {
+                "content": "Nội dung truy xuất",
+                "similarity": 0.9,
+                "metadata": {"source": "test.pdf"},
+            }
+        ]
+    )
+    mock_generate = AsyncMock(return_value=_ok_response())
+    with (
+        caplog.at_level("INFO", logger=rag_engine.__name__),
+        patch.object(rag_engine, "rewrite_query", mock_rewrite),
+        patch.object(rag_engine, "retrieve_contexts", mock_retrieve),
+        patch.object(rag_engine, "generate_answer", mock_generate),
+    ):
+        asyncio.run(
+            rag_engine.answer_query("Câu hỏi gốc", history=history)
+        )
 
     mock_rewrite.assert_awaited_once()
     assert mock_rewrite.call_args.args[:2] == ("Câu hỏi gốc", history)
     assert mock_retrieve.call_args.kwargs["query"] == "Câu hỏi đã viết lại"
+    assert mock_generate.call_args.kwargs["query"] == "Câu hỏi gốc"
+    assert mock_generate.call_args.kwargs["history"] == history
+    assert "original='Câu hỏi gốc'" in caplog.text
+    assert "rewritten='Câu hỏi đã viết lại'" in caplog.text
 
 
 def test_rewrite_query_falls_back_when_deadline_has_expired(monkeypatch):

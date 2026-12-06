@@ -488,11 +488,21 @@ async def answer_query(
 
     deadline = time.monotonic() + settings.ANSWER_TOTAL_TIMEOUT
 
-    query = await rewrite_query(query, history, deadline=deadline)
+    original_query = query
+    rewritten_query = await rewrite_query(
+        original_query,
+        history,
+        deadline=deadline,
+    )
+    logger.info(
+        "Query rewrite for retrieval: original=%r rewritten=%r",
+        original_query,
+        rewritten_query,
+    )
 
     # Bước 2: Nhúng câu hỏi và truy vấn các đoạn tài liệu liên quan nhất từ PostgreSQL
     matches = await retrieve_contexts(
-        query=query,
+        query=rewritten_query,
         top_k=top_k,
         similarity_threshold=similarity_threshold,
         category_filter=category_filter,
@@ -510,7 +520,7 @@ async def answer_query(
     # Bước 4: Chuẩn hóa context kèm thông tin nguồn rồi gọi hàm sinh câu trả lời có cấu trúc
     formatted_contexts = _format_retrieved_contexts(matches)
     return await generate_answer(
-        query=query,
+        query=original_query,
         retrieved_contexts=formatted_contexts,
         source_index=_build_source_index(matches),
         deadline=deadline,
