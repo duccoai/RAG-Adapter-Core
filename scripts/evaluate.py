@@ -16,6 +16,7 @@ from typing import Any
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 TOP_K = 3
 RetrieveFunction = Callable[..., Awaitable[list[dict[str, Any]]]]
+RewriteFunction = Callable[[str, list[dict[str, str]]], Awaitable[str]]
 
 
 def load_dataset(path: Path) -> list[dict[str, Any]]:
@@ -35,6 +36,22 @@ def load_dataset(path: Path) -> list[dict[str, Any]]:
                 raise ValueError(f"{path}:{line_number}: thiếu câu hỏi hợp lệ.")
             if not isinstance(row.get("answerable"), bool):
                 raise ValueError(f"{path}:{line_number}: 'answerable' phải là boolean.")
+            if "history" in row:
+                history = row["history"]
+                if (
+                    not isinstance(history, list)
+                    or not history
+                    or any(
+                        not isinstance(turn, dict)
+                        or turn.get("role") not in {"user", "assistant"}
+                        or not isinstance(turn.get("content"), str)
+                        for turn in history
+                    )
+                ):
+                    raise ValueError(
+                        f"{path}:{line_number}: 'history' phải là danh sách "
+                        "turn user/assistant có content dạng chuỗi."
+                    )
             sections = row.get("expected_sections")
             if (
                 not isinstance(sections, list)
@@ -88,12 +105,17 @@ async def evaluate_questions(
     rows: Sequence[dict[str, Any]],
     retrieve: RetrieveFunction,
     threshold: float,
+    rewrite_query_fn: RewriteFunction | None = None,
 ) -> list[dict[str, Any]]:
     results: list[dict[str, Any]] = []
     for row in rows:
         started = time.perf_counter()
+        query = row["question"]
+        history = row.get("history")
+        if rewrite_query_fn is not None and history:
+            query = await rewrite_query_fn(query, history)
         matches = await retrieve(
-            query=row["question"],
+            query=query,
             top_k=TOP_K,
             similarity_threshold=threshold,
         )
@@ -249,6 +271,7 @@ def _print_report(
     embedding_model: str,
     commit: str,
     run_at: datetime,
+    query_rewrite_enabled: bool = False,
 ) -> None:
     answerable_count = int(summary["answerable_count"])
     out_of_scope_count = int(summary["out_of_scope_count"])
@@ -258,6 +281,7 @@ def _print_report(
         ("Model embedding", embedding_model),
         ("PostgreSQL database", database),
         ("Tập dữ liệu", f"eval/{domain_profile}/{split}.jsonl"),
+        ("Query rewrite", "bật" if query_rewrite_enabled else "tắt"),
         ("Ngưỡng similarity", f"{threshold:.3f}"),
         ("Số câu hỏi", str(summary["question_count"])),
         (
@@ -314,10 +338,17 @@ async def _run_local_evaluation(
 
     from app.core.config import settings
     from app.db.pgvector_store import close_db_pool
-    from app.services.rag_engine import retrieve_contexts
+    from app.services.rag_engine import retrieve_contexts, rewrite_query
 
     try:
-        results = await evaluate_questions(rows, retrieve_contexts, threshold)
+        results = await evaluate_questions(
+            rows,
+            retrieve_contexts,
+            threshold,
+            rewrite_query_fn=(
+                rewrite_query if settings.QUERY_REWRITE_ENABLED else None
+            ),
+        )
     finally:
         await close_db_pool()
     return results, settings.EMBEDDING_MODEL, settings.POSTGRES_DB
@@ -333,9 +364,15 @@ def main() -> None:
     )
     parser.add_argument(
         "--split",
-        choices=("dev", "test"),
+        choices=("dev", "test", "multiturn"),
         default="test",
         help="Chọn dev để tuning; test là hold-out và chỉ nên chạy đánh giá cuối.",
+    )
+    parser.add_argument(
+        "--query-rewrite",
+        choices=("on", "off"),
+        default=None,
+        help="Bật/tắt viết lại câu hỏi có history; mặc định dùng QUERY_REWRITE_ENABLED.",
     )
     parser.add_argument(
         "--threshold",
@@ -361,6 +398,8 @@ def main() -> None:
     from app.core.config import settings
     from app.services.rag_engine import resolve_similarity_threshold
 
+    if args.query_rewrite is not None:
+        settings.QUERY_REWRITE_ENABLED = args.query_rewrite == "on"
     threshold = resolve_similarity_threshold(args.threshold)
     domain_profile = settings.DOMAIN_PROFILE
     dataset_path = _dataset_path(args.split, domain_profile)
@@ -378,6 +417,7 @@ def main() -> None:
         embedding_model=embedding_model,
         commit=_git_commit(),
         run_at=datetime.now().astimezone(),
+        query_rewrite_enabled=settings.QUERY_REWRITE_ENABLED,
     )
 
 

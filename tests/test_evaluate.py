@@ -89,6 +89,50 @@ def test_evaluation_metrics_and_refusal_rates():
     assert summary["p95_ms"] >= summary["p50_ms"]
 
 
+def test_evaluate_rewrites_follow_up_query_when_rewriter_is_supplied():
+    rows = [
+        {
+            "question": "Còn giờ lễ ở đó?",
+            "history": [{"role": "user", "content": "Nhà thờ Tam Hà"}],
+            "answerable": True,
+            "expected_sections": ["Nhà thờ Tam Hà"],
+        }
+    ]
+    rewrite_calls = []
+    retrieve_calls = []
+
+    async def fake_rewrite(query, history):
+        rewrite_calls.append((query, history))
+        return "Giờ lễ nhà thờ Tam Hà"
+
+    async def fake_retrieve(*, query, top_k, similarity_threshold):
+        retrieve_calls.append((query, top_k, similarity_threshold))
+        return [{"metadata": {"headers": {"h4": "Nhà thờ Tam Hà"}}}]
+
+    results = asyncio.run(
+        evaluate_questions(
+            rows,
+            fake_retrieve,
+            threshold=0.64,
+            rewrite_query_fn=fake_rewrite,
+        )
+    )
+
+    assert rewrite_calls == [(rows[0]["question"], rows[0]["history"])]
+    assert retrieve_calls == [("Giờ lễ nhà thờ Tam Hà", 3, 0.64)]
+    assert results[0]["first_relevant_rank"] == 1
+
+
+def test_multiturn_dataset_has_histories_and_expected_sections():
+    from scripts.evaluate import load_dataset
+
+    rows = load_dataset(_dataset_path("multiturn", "liturgy"))
+
+    assert rows
+    assert all(row["history"] for row in rows)
+    assert all("expected_sections" in row for row in rows)
+
+
 def test_group_report_separates_out_of_scope_reasons_and_aggregation(capsys):
     results = [
         {
