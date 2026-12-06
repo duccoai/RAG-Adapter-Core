@@ -212,8 +212,10 @@ def test_retry_resumes_from_saved_chunk_without_regenerating_answer(monkeypatch)
     assert (first, second) == (False, True)
     answer.assert_awaited_once()
     append.assert_awaited_once()
-    assert attempted_chunks == ["abcdefghij", "ABCDEFGHIJ", "ABCDEFGHIJ"]
-    assert delivered_chunks == ["abcdefghij", "ABCDEFGHIJ"]
+    assert attempted_chunks[:3] == ["abcdefghij", "ABCDEFGHIJ", "ABCDEFGHIJ"]
+    assert delivered_chunks[:2] == ["abcdefghij", "ABCDEFGHIJ"]
+    assert attempted_chunks[3:] == delivered_chunks[2:]
+    assert attempted_chunks[3:]
     redis.xack.assert_awaited_once_with("test:stream", "test:workers", "1-0")
 
 

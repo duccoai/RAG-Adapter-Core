@@ -240,11 +240,24 @@ def test_liturgy_profile_loads_requested_configuration(monkeypatch):
         "header_levels": 4,
     }
     assert profile.emergency.keywords == []
-    assert set(profile.answer_schema) == {"disclaimer"}
+    assert profile.answer_schema == {}
     assert profile.channel_fields == []
     assert "24 giờ (HH:MM)" in profile.system_instruction
     assert "Thứ Bảy sau 16:00" in profile.system_instruction
     assert "nhà thờ được hỏi không có trong Context" in profile.system_instruction
+
+
+def test_medical_disclaimer_is_not_an_answer_schema_field(monkeypatch):
+    domain_root = Path(__file__).resolve().parents[1] / "config" / "domains"
+    monkeypatch.setattr(settings, "DOMAIN_PROFILE", "medical")
+    monkeypatch.setattr(settings, "DOMAIN_PROFILE_DIR", str(domain_root))
+    profile_module.get_profile.cache_clear()
+    try:
+        profile = profile_module.get_profile()
+    finally:
+        profile_module.get_profile.cache_clear()
+
+    assert set(profile.answer_schema) == {"recommended_dosage"}
 
 
 @pytest.mark.parametrize("reserved_field", ["answer", "sources", "urgency_flag", "notices"])

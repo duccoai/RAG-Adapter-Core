@@ -90,7 +90,7 @@ def test_medical_chat_response_keys_match_baseline(configure_chat_profile, monke
     }
 
 
-def test_chat_without_dosage_or_profile_disclaimer_uses_notices(
+def test_chat_without_dosage_uses_profile_disclaimer(
     configure_chat_profile, monkeypatch, tmp_path
 ):
     profile_root = tmp_path / "domains"
@@ -151,7 +151,7 @@ def test_chat_without_dosage_or_profile_disclaimer_uses_notices(
         )
 
     assert response.status_code == 200
-    assert response.json()["disclaimer"] == "Notice one\nNotice two"
+    assert response.json()["disclaimer"] == "Profile fallback"
     assert "recommended_dosage" not in response.json()
 
 

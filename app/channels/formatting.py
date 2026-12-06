@@ -81,7 +81,7 @@ def _build_sections(result: AnswerBase) -> list[str]:
     if unique_sources:
         sections.append(labels.sources + "\n" + "\n".join(f"- {s}" for s in unique_sources))
 
-    disclaimer = get_disclaimer(result)
+    disclaimer = get_disclaimer()
     if disclaimer:
         sections.append(disclaimer)
     return sections
