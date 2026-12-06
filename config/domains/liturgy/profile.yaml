@@ -32,9 +32,6 @@ labels:
   question: "Câu hỏi:"
   history: "Lịch sử trao đổi gần đây:"
 
-answer_schema:
-  disclaimer:
-    type: string
-    description: Lưu ý về tính tham khảo của thông tin phụng vụ
+answer_schema: {}
 
 channel_fields: []

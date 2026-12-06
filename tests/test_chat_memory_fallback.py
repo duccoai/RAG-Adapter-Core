@@ -1,5 +1,6 @@
 import asyncio
 import json
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
@@ -31,6 +32,21 @@ class FakeRedis:
         return 1
 
 
+class KeyedFakeRedis(FakeRedis):
+    def __init__(self):
+        super().__init__()
+        self.items_by_key = {}
+
+    async def lrange(self, key, _start, _end):
+        return list(self.items_by_key.get(key, []))
+
+    async def eval(self, _script, _numkeys, key, _expiry, *items):
+        self.eval_calls += 1
+        if key not in self.items_by_key:
+            self.items_by_key[key] = list(items)
+        return list(self.items_by_key[key])
+
+
 def test_cache_miss_restores_recent_postgres_turns_in_order(monkeypatch):
     redis = FakeRedis()
     turns = [(f"q{i}", f"a{i}") for i in range(1, 6)]
@@ -59,10 +75,54 @@ def test_cache_miss_restores_recent_postgres_turns_in_order(monkeypatch):
     assert [json.loads(item) for item in redis.items] == expected
     assert redis.expiry == settings.REDIS_MEMORY_TTL_SECONDS
     load_recent.assert_awaited_once_with(
-        user_key,
+        chat_memory._key(user_key),
         limit=settings.REDIS_MEMORY_MAX_TURNS,
         within_seconds=settings.REDIS_MEMORY_TTL_SECONDS,
     )
+
+
+def test_profiles_do_not_share_history_for_the_same_user(monkeypatch):
+    redis = KeyedFakeRedis()
+    active_profile = ["medical"]
+    database_turns = {
+        "medical:same-user": [("medical question", "medical answer")],
+        "liturgy:same-user": [("liturgy question", "liturgy answer")],
+    }
+    queried_keys = []
+
+    async def load_recent(user_key, **_kwargs):
+        queried_keys.append(user_key)
+        return database_turns[user_key]
+
+    monkeypatch.setattr(
+        chat_memory,
+        "get_profile",
+        lambda: SimpleNamespace(name=active_profile[0]),
+    )
+    monkeypatch.setattr(chat_memory, "get_redis", lambda: redis)
+    monkeypatch.setattr(chat_memory, "load_recent_chat_turns", load_recent)
+
+    async def scenario():
+        medical_history = await chat_memory.load_history("same-user")
+        active_profile[0] = "liturgy"
+        liturgy_history = await chat_memory.load_history("same-user")
+        return medical_history, liturgy_history
+
+    medical_history, liturgy_history = asyncio.run(scenario())
+
+    assert [turn["content"] for turn in medical_history] == [
+        "medical question",
+        "medical answer",
+    ]
+    assert [turn["content"] for turn in liturgy_history] == [
+        "liturgy question",
+        "liturgy answer",
+    ]
+    assert queried_keys == ["medical:same-user", "liturgy:same-user"]
+    assert set(redis.items_by_key) == {
+        f"{settings.REDIS_KEY_PREFIX}:memory:medical:same-user",
+        f"{settings.REDIS_KEY_PREFIX}:memory:liturgy:same-user",
+    }
 
 
 @pytest.mark.parametrize("failure_source", ["redis", "postgres"])
@@ -86,7 +146,7 @@ def test_reset_raises_if_either_store_delete_fails(monkeypatch, failure_source):
         asyncio.run(chat_memory.clear_history("test-user"))
 
     redis_delete.assert_awaited_once_with(chat_memory._memory_key("test-user"))
-    postgres_delete.assert_awaited_once_with("test-user")
+    postgres_delete.assert_awaited_once_with(chat_memory._key("test-user"))
 
 
 def test_reset_clears_both_stores_and_history_is_not_restored(monkeypatch):
@@ -115,7 +175,7 @@ def test_reset_clears_both_stores_and_history_is_not_restored(monkeypatch):
     assert database_turns == []
     assert redis.eval_calls == 0
     load_recent.assert_awaited_once_with(
-        "test-user",
+        chat_memory._key("test-user"),
         limit=settings.REDIS_MEMORY_MAX_TURNS,
         within_seconds=settings.REDIS_MEMORY_TTL_SECONDS,
     )

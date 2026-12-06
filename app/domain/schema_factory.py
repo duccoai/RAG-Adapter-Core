@@ -45,16 +45,7 @@ def _resolve_field_type(type_spec: Any) -> Any:
 
 def build_answer_model(profile: DomainProfile) -> type[AnswerBase]:
     """Build the profile-specific Pydantic response model."""
-    model_fields: dict[str, tuple[Any, Any]] = {
-        "notices": (
-            list[str],
-            Field(
-                default_factory=lambda: [profile.messages.disclaimer],
-                exclude="disclaimer" in profile.answer_schema,
-                description="Notices to include with the answer.",
-            ),
-        )
-    }
+    model_fields: dict[str, tuple[Any, Any]] = {}
 
     for field_name, field_config in profile.answer_schema.items():
         if not isinstance(field_config, dict):
@@ -64,8 +55,6 @@ def build_answer_model(profile: DomainProfile) -> type[AnswerBase]:
 
         field_type = _resolve_field_type(field_config.get("type"))
         default = field_config.get("default", ...)
-        if field_name == "disclaimer" and "default" not in field_config:
-            default = profile.messages.disclaimer
         field_options = {}
         if "description" in field_config:
             field_options["description"] = field_config["description"]
@@ -88,8 +77,6 @@ def _build_response_extra_fields(
     """Build Pydantic field definitions for profile-specific HTTP response fields."""
     model_fields: dict[str, tuple[Any, Any]] = {}
     for field_name, field_config in profile.answer_schema.items():
-        if field_name == "disclaimer":
-            continue
         if not isinstance(field_config, dict):
             raise ValueError(
                 f"answer_schema field '{field_name}' must be a mapping."
@@ -108,12 +95,8 @@ def _build_response_extra_fields(
 
 
 def response_extra_fields() -> tuple[str, ...]:
-    """Return the active profile's HTTP response fields, excluding disclaimer."""
-    return tuple(
-        field_name
-        for field_name in get_profile().answer_schema
-        if field_name != "disclaimer"
-    )
+    """Return the active profile's HTTP response fields."""
+    return tuple(get_profile().answer_schema)
 
 
 def build_response_model(profile: DomainProfile) -> type[ChatResponseBase]:
@@ -137,20 +120,6 @@ def get_answer_model() -> type[AnswerBase]:
     return build_answer_model(get_profile())
 
 
-def get_disclaimer(result: Any) -> str:
-    """Return an explicit disclaimer, or use notices/profile fallback if absent."""
-    if hasattr(result, "disclaimer"):
-        disclaimer = getattr(result, "disclaimer")
-        return disclaimer.strip() if isinstance(disclaimer, str) else ""
-
-    notices = getattr(result, "notices", [])
-    if isinstance(notices, (list, tuple)):
-        rendered_notices = "\n".join(
-            notice.strip()
-            for notice in notices
-            if isinstance(notice, str) and notice.strip()
-        )
-        if rendered_notices:
-            return rendered_notices
-
-    return get_profile().messages.disclaimer.strip()
+def get_disclaimer() -> str:
+    """Return the disclaimer configured for the active domain profile."""
+    return get_profile().messages.disclaimer

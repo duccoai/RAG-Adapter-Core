@@ -12,7 +12,7 @@ from app.core.config import settings
 from app.core.exceptions import AppBaseException
 from app.db.chat_history_store import ChatHistoryPersistenceError
 from app.schemas.medical import MedicalResponseSchema
-from app.services import inbound_dispatcher
+from app.services import chat_memory, inbound_dispatcher
 from app import worker
 from app.worker import process_message, read_next_message
 
@@ -212,8 +212,10 @@ def test_retry_resumes_from_saved_chunk_without_regenerating_answer(monkeypatch)
     assert (first, second) == (False, True)
     answer.assert_awaited_once()
     append.assert_awaited_once()
-    assert attempted_chunks == ["abcdefghij", "ABCDEFGHIJ", "ABCDEFGHIJ"]
-    assert delivered_chunks == ["abcdefghij", "ABCDEFGHIJ"]
+    assert attempted_chunks[:3] == ["abcdefghij", "ABCDEFGHIJ", "ABCDEFGHIJ"]
+    assert delivered_chunks[:2] == ["abcdefghij", "ABCDEFGHIJ"]
+    assert attempted_chunks[3:] == delivered_chunks[2:]
+    assert attempted_chunks[3:]
     redis.xack.assert_awaited_once_with("test:stream", "test:workers", "1-0")
 
 
@@ -314,7 +316,7 @@ def test_database_retry_does_not_resend_answer_to_user(monkeypatch, caplog):
     assert message.message_id in caplog.text
     assert save_turn.await_count == 2
     save_turn.assert_awaited_with(
-        user_key="telegram:123",
+        user_key=chat_memory._key("telegram:123"),
         request_id=message.message_id,
         question="A valid health question",
         answer="A sufficiently long answer.",

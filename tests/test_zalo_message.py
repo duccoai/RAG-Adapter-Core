@@ -3,6 +3,7 @@ from types import SimpleNamespace
 import pytest
 
 import app.channels.formatting as formatting
+import app.domain.schema_factory as schema_factory
 from app.channels.formatting import result_to_text
 from app.domain.profile import get_profile
 from app.schemas.answer import AnswerBase
@@ -12,15 +13,11 @@ from app.services.zalo_message import (
     split_text,
 )
 
-DISCLAIMER = "Lưu ý: Thông tin chỉ mang tính chất tham khảo, không thay thế cho chỉ định trực tiếp từ Bác sĩ."
-
-
 def _result(**overrides) -> MedicalResponseSchema:
     data = {
         "answer": "Nghỉ ngơi, uống đủ nước và theo dõi nhiệt độ.",
         "recommended_dosage": None,
         "sources": [],
-        "disclaimer": DISCLAIMER,
         "urgency_flag": False,
     }
     data.update(overrides)
@@ -92,7 +89,7 @@ def test_format_orders_answer_channel_fields_sources_disclaimer():
     answer_pos = text.index("Nghỉ ngơi")
     field_pos = text.index(channel_field.label)
     sources_pos = text.index(get_profile().labels.sources)
-    disclaimer_pos = text.index(DISCLAIMER)
+    disclaimer_pos = text.index(get_profile().messages.disclaimer)
     assert answer_pos < field_pos < sources_pos < disclaimer_pos
 
 
@@ -102,7 +99,7 @@ def test_format_omits_channel_fields_and_sources_when_empty():
 
     assert channel_field.label not in text
     assert get_profile().labels.sources not in text
-    assert DISCLAIMER in text
+    assert get_profile().messages.disclaimer in text
 
 
 def test_format_omits_fields_not_configured_for_channel(monkeypatch):
@@ -123,17 +120,16 @@ def test_format_omits_fields_not_configured_for_channel(monkeypatch):
 def test_format_renders_configured_fields_in_order_before_sources_and_disclaimer(
     monkeypatch,
 ):
-    monkeypatch.setattr(
-        formatting,
-        "get_profile",
-        lambda: SimpleNamespace(
-            labels=SimpleNamespace(sources="Sources:"),
-            channel_fields=[
-                SimpleNamespace(field="first_extra", label="First:"),
-                SimpleNamespace(field="second_extra", label="Second:"),
-            ],
-        ),
+    profile = SimpleNamespace(
+        labels=SimpleNamespace(sources="Sources:"),
+        messages=SimpleNamespace(disclaimer="Profile disclaimer"),
+        channel_fields=[
+            SimpleNamespace(field="first_extra", label="First:"),
+            SimpleNamespace(field="second_extra", label="Second:"),
+        ],
     )
+    monkeypatch.setattr(formatting, "get_profile", lambda: profile)
+    monkeypatch.setattr(schema_factory, "get_profile", lambda: profile)
     result = SimpleNamespace(
         answer="Answer",
         first_extra="one",
@@ -149,7 +145,8 @@ def test_format_renders_configured_fields_in_order_before_sources_and_disclaimer
         "Answer\n\n"
         "First: one\n\n"
         "Second: two\n\n"
-        "Sources:\n- Document"
+        "Sources:\n- Document\n\n"
+        "Profile disclaimer"
     )
 
 
@@ -201,11 +198,14 @@ def test_result_to_text_formats_sections_without_splitting():
         "Nghỉ ngơi, uống đủ nước và theo dõi nhiệt độ.\n\n"
         f"{channel_field.label} Paracetamol 500mg\n\n"
         f"{profile.labels.sources}\n- Tài liệu A\n- Tài liệu B\n\n"
-        f"{DISCLAIMER}"
+        f"{profile.messages.disclaimer}"
     )
 
 
 def test_format_supports_domain_neutral_answer_without_dosage_field():
-    result = AnswerBase(answer="General answer for another domain.", notices=["Notice"])
+    result = AnswerBase(answer="General answer for another domain.")
 
-    assert result_to_text(result) == "General answer for another domain.\n\nNotice"
+    assert result_to_text(result) == (
+        "General answer for another domain.\n\n"
+        f"{get_profile().messages.disclaimer}"
+    )

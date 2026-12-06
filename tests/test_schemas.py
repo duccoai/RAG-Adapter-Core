@@ -5,8 +5,6 @@ from pydantic import ValidationError
 
 import app.domain.schema_factory as schema_factory
 import app.schemas.answer as answer_module
-from app.domain.profile import get_profile
-from app.schemas.medical import MedicalResponseSchema
 
 
 def _profile_for_schema(type_spec="str | None"):
@@ -39,7 +37,6 @@ def test_answer_base_uses_profile_minimum_and_preserves_core_fields(monkeypatch)
         "answer": "fine",
         "sources": [],
         "urgency_flag": False,
-        "notices": [],
     }
 
 
@@ -57,19 +54,28 @@ def test_answer_base_rejects_answer_shorter_than_profile_minimum(monkeypatch):
 
 
 @pytest.mark.parametrize("type_spec", ["str | None", "string | null"])
-def test_build_answer_model_adds_profile_fields_and_disclaimer(type_spec):
+def test_build_answer_model_adds_profile_fields_without_notices(type_spec):
     model = schema_factory.build_answer_model(_profile_for_schema(type_spec))
 
     answer = model(answer="A valid answer.", recommended_dosage=None)
 
-    assert answer.notices == ["Profile disclaimer"]
     assert answer.model_dump() == {
         "answer": "A valid answer.",
         "sources": [],
         "urgency_flag": False,
-        "notices": ["Profile disclaimer"],
         "recommended_dosage": None,
     }
+    assert "notices" not in model.model_json_schema()["properties"]
+    assert "disclaimer" not in model.model_fields
+
+
+def test_build_answer_model_treats_disclaimer_as_regular_profile_field():
+    profile = _profile_for_schema()
+    profile.answer_schema["disclaimer"] = {"type": "string"}
+
+    model = schema_factory.build_answer_model(profile)
+
+    assert model.model_fields["disclaimer"].is_required()
 
 
 def test_get_answer_model_caches_active_profile_model():
@@ -79,17 +85,21 @@ def test_get_answer_model_caches_active_profile_model():
     assert first is second
 
 
-def test_build_response_model_adds_profile_fields_and_uses_base_disclaimer():
+def test_build_response_model_adds_all_profile_fields():
     profile = _profile_for_schema()
     profile.answer_schema["disclaimer"] = {
         "type": "string",
-        "default": "Profile disclaimer",
+        "default": "Configured field",
     }
 
     model = schema_factory.build_response_model(profile)
-    response = model(reply="A valid answer.", recommended_dosage=None)
+    response = model(
+        reply="A valid answer.",
+        recommended_dosage=None,
+        disclaimer="Configured field",
+    )
 
-    assert response.disclaimer == ""
+    assert response.disclaimer == "Configured field"
     assert set(response.model_dump()) == {
         "reply",
         "sources",
@@ -107,37 +117,24 @@ def test_get_response_model_caches_active_profile_model():
     assert first is second
 
 
-def test_response_extra_fields_returns_profile_fields_without_disclaimer():
-    assert schema_factory.response_extra_fields() == ("recommended_dosage",)
+def test_response_extra_fields_returns_profile_fields(monkeypatch):
+    profile = _profile_for_schema()
+    profile.answer_schema["disclaimer"] = {"type": "string"}
+    monkeypatch.setattr(schema_factory, "get_profile", lambda: profile)
 
-
-@pytest.mark.parametrize(
-    ("result", "expected"),
-    [
-        (SimpleNamespace(disclaimer="Direct", notices=["Fallback"]), "Direct"),
-        (SimpleNamespace(disclaimer="", notices=["Fallback"]), ""),
-        (SimpleNamespace(disclaimer=None, notices=["Fallback"]), ""),
-        (SimpleNamespace(notices=["First", "", "Second"]), "First\nSecond"),
-    ],
-)
-def test_get_disclaimer_uses_notices_only_without_explicit_disclaimer(result, expected):
-    assert schema_factory.get_disclaimer(result) == expected
-
-
-def test_get_disclaimer_uses_profile_fallback_without_disclaimer_or_notices():
-    assert schema_factory.get_disclaimer(SimpleNamespace()) == (
-        get_profile().messages.disclaimer
+    assert schema_factory.response_extra_fields() == (
+        "recommended_dosage",
+        "disclaimer",
     )
 
 
-def test_medical_schema_alias_preserves_legacy_disclaimer_json():
-    answer = MedicalResponseSchema(answer="A valid medical answer.")
+def test_get_disclaimer_always_uses_profile(monkeypatch):
+    monkeypatch.setattr(
+        schema_factory,
+        "get_profile",
+        lambda: SimpleNamespace(
+            messages=SimpleNamespace(disclaimer=" Profile disclaimer\n ")
+        ),
+    )
 
-    assert answer.disclaimer == get_profile().messages.disclaimer
-    assert set(answer.model_dump()) == {
-        "answer",
-        "recommended_dosage",
-        "sources",
-        "disclaimer",
-        "urgency_flag",
-    }
+    assert schema_factory.get_disclaimer() == " Profile disclaimer\n "

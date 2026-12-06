@@ -90,7 +90,7 @@ def test_medical_chat_response_keys_match_baseline(configure_chat_profile, monke
     }
 
 
-def test_chat_without_dosage_or_profile_disclaimer_uses_notices(
+def test_chat_without_dosage_uses_profile_disclaimer(
     configure_chat_profile, monkeypatch, tmp_path
 ):
     profile_root = tmp_path / "domains"
@@ -137,7 +137,7 @@ def test_chat_without_dosage_or_profile_disclaimer_uses_notices(
                 answer="Answer",
                 sources=[],
                 urgency_flag=False,
-                notices=["Notice one", "Notice two"],
+                disclaimer="Unexpected model disclaimer",
             )
         ),
     )
@@ -151,7 +151,7 @@ def test_chat_without_dosage_or_profile_disclaimer_uses_notices(
         )
 
     assert response.status_code == 200
-    assert response.json()["disclaimer"] == "Notice one\nNotice two"
+    assert response.json()["disclaimer"] == "Profile fallback"
     assert "recommended_dosage" not in response.json()
 
 
@@ -247,7 +247,7 @@ def test_chat_persists_turn_with_generated_request_id(client, monkeypatch):
 
     assert response.status_code == 200
     save_turn.assert_awaited_once_with(
-        user_key="http:telegram:1",
+        user_key=f"{profile_module.get_profile().name}:http:telegram:1",
         request_id=str(request_id),
         question="question",
         answer="answer",
@@ -292,5 +292,10 @@ def test_reset_does_not_report_success_when_storage_delete_fails(client, monkeyp
     )
 
     assert response.status_code == 500
-    redis.delete.assert_awaited_once_with("medrag:memory:http:telegram:1")
-    postgres_delete.assert_awaited_once_with("http:telegram:1")
+    redis.delete.assert_awaited_once_with(
+        f"{settings.REDIS_KEY_PREFIX}:memory:"
+        f"{profile_module.get_profile().name}:http:telegram:1"
+    )
+    postgres_delete.assert_awaited_once_with(
+        f"{profile_module.get_profile().name}:http:telegram:1"
+    )

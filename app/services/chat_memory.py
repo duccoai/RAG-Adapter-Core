@@ -6,6 +6,7 @@ import logging
 from app.core.config import settings
 from app.db.chat_history_store import delete_chat_turns, load_recent_chat_turns
 from app.db.redis_cache import get_redis
+from app.domain.profile import get_profile
 
 logger = logging.getLogger(__name__)
 
@@ -40,8 +41,12 @@ return 0
 """
 
 
+def _key(user_id: str) -> str:
+    return f"{get_profile().name}:{user_id}"
+
+
 def _memory_key(user_id: str) -> str:
-    return f"{settings.REDIS_KEY_PREFIX}:memory:{user_id}"
+    return f"{settings.REDIS_KEY_PREFIX}:memory:{_key(user_id)}"
 
 
 def _clip(text: str) -> str:
@@ -62,7 +67,7 @@ async def load_history(user_id: str) -> list[dict[str, str]]:
 
     try:
         recent_turns = await load_recent_chat_turns(
-            user_id,
+            _key(user_id),
             limit=settings.REDIS_MEMORY_MAX_TURNS,
             within_seconds=settings.REDIS_MEMORY_TTL_SECONDS,
         )
@@ -132,7 +137,9 @@ async def append_turn_once(
     message_id: str,
 ) -> bool:
     """Append one inbound turn idempotently; unlike append_turn, Redis failures propagate."""
-    digest = hashlib.sha256(f"{user_id}\0{message_id}".encode("utf-8")).hexdigest()
+    digest = hashlib.sha256(
+        f"{_key(user_id)}\0{message_id}".encode("utf-8")
+    ).hexdigest()
     marker_key = f"{settings.REDIS_KEY_PREFIX}:memory:inbound:{digest}"
     max_items = settings.REDIS_MEMORY_MAX_TURNS * 2
     turns = [
@@ -168,7 +175,7 @@ async def clear_history(user_id: str) -> None:
 
     results = await asyncio.gather(
         clear_redis_history(),
-        delete_chat_turns(user_id),
+        delete_chat_turns(_key(user_id)),
         return_exceptions=True,
     )
     for result in results:

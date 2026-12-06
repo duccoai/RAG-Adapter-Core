@@ -42,14 +42,11 @@ labels:
   question: "Câu hỏi của người dùng:"
   history: "Lịch sử hội thoại gần đây (chỉ để hiểu ngữ cảnh, KHÔNG dùng làm nguồn trích dẫn):"
 
-answer_schema:                         # Trường bổ sung ngoài lõi (answer, sources, urgency_flag, notices)
+answer_schema:                         # Trường bổ sung ngoài lõi (answer, sources, urgency_flag)
   recommended_dosage:
     type: string | null
     default: null
     description: Liều dùng khuyến nghị trích xuất từ tài liệu (nếu có)
-  disclaimer:
-    type: string
-    description: Lời cảnh báo miễn trừ trách nhiệm y khoa
 
 channel_fields:
   - field: recommended_dosage

@@ -14,6 +14,7 @@ from app.channels.telegram.adapter import TelegramAdapter
 from app.channels.telegram.security import TELEGRAM_SECRET_HEADER
 from app.core.config import settings
 from app.core.exceptions import AppBaseException, TransientServiceException
+from app.domain.schema_factory import get_disclaimer
 from app.schemas.medical import MedicalResponseSchema
 from app.services import inbound_dispatcher, inbound_queue
 
@@ -193,9 +194,10 @@ def test_dispatcher_splits_replies_at_telegram_limit(adapter, monkeypatch):
     asyncio.run(inbound_dispatcher.handle_inbound(message))
 
     chunks = [call.args[1] for call in send_text.await_args_list]
-    assert len(chunks) == 2
+    assert len(chunks) == 3
     assert all(len(chunk) <= 4000 for chunk in chunks)
-    assert "".join(chunks) == expected_answer
+    assert "".join(chunks[:2]) == expected_answer
+    assert chunks[2] == get_disclaimer()
 
 
 @pytest.fixture
