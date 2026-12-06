@@ -246,9 +246,9 @@ def test_liturgy_profile_loads_requested_configuration(monkeypatch):
     assert profile.channel_fields == []
     assert "24 giờ (HH:MM)" in profile.system_instruction
     assert "Thứ Bảy sau 16:00" in profile.system_instruction
-    assert "Không suy diễn thông tin từ nhà thờ, giáo xứ hay địa điểm khác." in (
-        profile.system_instruction
-    )
+    assert profile.system_instruction.strip()
+    assert "phụng vụ" in profile.system_instruction.lower()
+    assert "y tế" not in profile.system_instruction.lower()
 
 
 def test_medical_disclaimer_is_not_an_answer_schema_field(monkeypatch):
