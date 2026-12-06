@@ -78,6 +78,7 @@ def test_get_profile_reads_prompt_and_caches(profile_config):
     assert profile.system_instruction == "System prompt"
     assert profile.ingest.heading_pattern is None
     assert profile.channel_fields == []
+    assert profile.citation == profile_module.CitationConfig()
     assert profile_module.get_profile() is profile
 
 
@@ -244,6 +245,14 @@ def test_liturgy_profile_loads_requested_configuration(monkeypatch):
     assert profile.emergency.keywords == []
     assert profile.answer_schema == {}
     assert profile.channel_fields == []
+    assert profile.citation == profile_module.CitationConfig(
+        document_label="Tài liệu tổng hợp (cập nhật 04/12/2026)",
+        document_url=(
+            "https://github.com/duccoai/RAG-Adapter-Core/blob/"
+            "2ed4913822ca9aca0fc145c957448fe7e842e0e9/"
+            "data/raw_pdfs/liturgy/tra_cuu_phung_vu_tphcm.pdf"
+        ),
+    )
     assert "24 giờ (HH:MM)" in profile.system_instruction
     assert "Thứ Bảy sau 16:00" in profile.system_instruction
     assert profile.system_instruction.strip()
@@ -262,6 +271,7 @@ def test_medical_disclaimer_is_not_an_answer_schema_field(monkeypatch):
         profile_module.get_profile.cache_clear()
 
     assert set(profile.answer_schema) == {"recommended_dosage"}
+    assert profile.citation == profile_module.CitationConfig()
 
 
 @pytest.mark.parametrize("reserved_field", ["answer", "sources", "urgency_flag", "notices"])

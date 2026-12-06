@@ -33,6 +33,10 @@ labels:
   question: "Câu hỏi:"
   history: "Lịch sử trao đổi gần đây:"
 
+citation:
+  document_label: "Tài liệu tổng hợp (cập nhật 04/12/2026)"
+  document_url: "https://github.com/duccoai/RAG-Adapter-Core/blob/2ed4913822ca9aca0fc145c957448fe7e842e0e9/data/raw_pdfs/liturgy/tra_cuu_phung_vu_tphcm.pdf"
+
 answer_schema: {}
 
 channel_fields: []

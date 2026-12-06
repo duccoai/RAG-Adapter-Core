@@ -52,6 +52,11 @@ class LabelsConfig(BaseModel):
     history: str
 
 
+class CitationConfig(BaseModel):
+    document_label: str | None = None
+    document_url: str | None = None
+
+
 class ChannelField(BaseModel):
     field: str
     label: str
@@ -68,6 +73,7 @@ class DomainProfile(BaseModel):
     retrieval: RetrievalConfig = Field(default_factory=RetrievalConfig)
     messages: MessagesConfig
     labels: LabelsConfig
+    citation: CitationConfig = Field(default_factory=CitationConfig)
     answer_schema: dict[str, dict]    # Spec trường bổ sung, dùng bởi schema_factory
     channel_fields: list[ChannelField] = Field(default_factory=list)
 
