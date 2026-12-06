@@ -59,6 +59,37 @@ $env:DOMAIN_PROFILE = "liturgy"
 The first combined evaluation attempt hit Gemini's per-minute embedding quota
 during Test; Test completed successfully on retry after the quota window reset.
 
+### Multi-turn retrieval with query rewrite (2026-12-06)
+
+Ran `eval/liturgy/multiturn.jsonl` against the local `medical_db` liturgy index
+using `gemini-embedding-001`, the profile threshold **0.64**, and top-k **3**.
+The dataset has 8 follow-up questions with history: 7 answerable and 1
+missing-church case. Both runs used the working tree based on commit `5d76dd6`.
+
+| Query rewrite | Run time (+07:00) | Hit@3 (answerable) | MRR | False refusal | Missing-church no-context | p50 / p95 |
+|---|---|---:|---:|---:|---:|---:|
+| Off | 2026-12-06 18:12:00 | 14.3% (1/7) | 0.0476 | 14.3% (1/7) | 0.0% (0/1) | 370.9 / 3287.4 ms |
+| On | 2026-12-06 18:15:05 | 71.4% (5/7) | 0.6190 | 0.0% (0/7) | 0.0% (0/1) | 2491.9 / 5235.3 ms |
+
+Observed Hit@3 increased by **57.1 percentage points** on this small pilot.
+Three rewrite calls timed out at the 3-second limit and fell back to the
+original question. Latency includes rewrite time when enabled; the rewrite
+calls used `gemini-3.1-flash-lite`. The single missing-church query returned
+retrieval context in both modes, so its no-context refusal rate was 0/1. This
+is a retrieval-only evaluation and does not measure whether answer generation
+follows the liturgy prompt's instruction not to substitute another church's
+data. The 7-answerable-question sample is too small to establish a general
+improvement; rerun with a larger multi-turn set before drawing that conclusion.
+
+Reproduce from the repository root with `.env`, the local PostgreSQL container,
+and Gemini embedding/generation quota available:
+
+```powershell
+$env:DOMAIN_PROFILE = "liturgy"
+.\.venv\Scripts\python.exe scripts\evaluate.py --split multiturn --query-rewrite off
+.\.venv\Scripts\python.exe scripts\evaluate.py --split multiturn --query-rewrite on
+```
+
 ## Reproducible runs
 
 Run commands from the repository root with `.env` configured, the local
@@ -135,7 +166,8 @@ selected configuration on Test once.
 - **False refusal rate**: answerable questions returning no contexts divided by
   all answerable questions.
 - **p50/p95 latency**: query embedding plus PostgreSQL retrieval duration for
-  all questions; excludes LLM generation.
+  all questions; when query rewrite is enabled, includes rewrite latency.
+  Excludes answer generation.
 - **Out-of-scope subgroup refusal rates**: reported separately for
   `outside_domain` and `missing_church`, using each group's no-context ratio.
 - **Aggregation subgroup Hit@3/MRR**: uses the same relevance rule as overall

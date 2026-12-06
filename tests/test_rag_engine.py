@@ -112,6 +112,147 @@ def test_rate_limit_falls_back_without_retrying_same_model():
     assert models_called == [rag_engine.LLM_MODELS[0], rag_engine.LLM_MODELS[1]]
 
 
+def test_rewrite_query_returns_original_when_disabled_or_without_history(monkeypatch):
+    mock_generate = AsyncMock()
+    monkeypatch.setattr(rag_engine.settings, "QUERY_REWRITE_ENABLED", False)
+
+    with patch.object(rag_engine.client.aio.models, "generate_content", mock_generate):
+        result_disabled = asyncio.run(
+            rag_engine.rewrite_query(
+                "Câu hỏi gốc",
+                [{"role": "user", "content": "trước đó"}],
+            )
+        )
+        monkeypatch.setattr(rag_engine.settings, "QUERY_REWRITE_ENABLED", True)
+        result_without_history = asyncio.run(
+            rag_engine.rewrite_query("Câu hỏi gốc", [])
+        )
+
+    assert result_disabled == "Câu hỏi gốc"
+    assert result_without_history == "Câu hỏi gốc"
+    mock_generate.assert_not_awaited()
+
+
+def test_rewrite_query_timeout_is_bounded_by_remaining_deadline(monkeypatch):
+    monkeypatch.setattr(rag_engine.settings, "QUERY_REWRITE_ENABLED", True)
+    monkeypatch.setattr(rag_engine, "QUERY_REWRITE_TIMEOUT_S", 0.2)
+
+    async def hang(*_args, **_kwargs):
+        await asyncio.Event().wait()
+
+    mock_generate = AsyncMock(side_effect=hang)
+    started = rag_engine.time.monotonic()
+    with patch.object(rag_engine.client.aio.models, "generate_content", mock_generate):
+        result = asyncio.run(
+            rag_engine.rewrite_query(
+                "Câu hỏi gốc",
+                [{"role": "user", "content": "lịch sử"}],
+                deadline=rag_engine.time.monotonic() + 0.03,
+            )
+        )
+    elapsed = rag_engine.time.monotonic() - started
+
+    assert result == "Câu hỏi gốc"
+    assert elapsed < 0.15
+    mock_generate.assert_awaited_once()
+
+
+def test_answer_query_retrieves_with_rewrite_and_generates_with_original(
+    monkeypatch,
+    caplog,
+):
+    monkeypatch.setattr(rag_engine.settings, "QUERY_REWRITE_ENABLED", True)
+    history = [{"role": "user", "content": "Bệnh nhân tên An."}]
+    mock_rewrite = AsyncMock(return_value="Câu hỏi đã viết lại")
+    mock_retrieve = AsyncMock(
+        return_value=[
+            {
+                "content": "Nội dung truy xuất",
+                "similarity": 0.9,
+                "metadata": {"source": "test.pdf"},
+            }
+        ]
+    )
+    mock_generate = AsyncMock(return_value=_ok_response())
+    with (
+        caplog.at_level("INFO", logger=rag_engine.__name__),
+        patch.object(rag_engine, "rewrite_query", mock_rewrite),
+        patch.object(rag_engine, "retrieve_contexts", mock_retrieve),
+        patch.object(rag_engine, "generate_answer", mock_generate),
+    ):
+        asyncio.run(
+            rag_engine.answer_query("Câu hỏi gốc", history=history)
+        )
+
+    mock_rewrite.assert_awaited_once()
+    assert mock_rewrite.call_args.args[:2] == ("Câu hỏi gốc", history)
+    assert mock_retrieve.call_args.kwargs["query"] == "Câu hỏi đã viết lại"
+    assert mock_generate.call_args.kwargs["query"] == "Câu hỏi gốc"
+    assert mock_generate.call_args.kwargs["history"] == history
+    assert "original='Câu hỏi gốc'" in caplog.text
+    assert "rewritten='Câu hỏi đã viết lại'" in caplog.text
+
+
+def test_rewrite_query_falls_back_when_deadline_has_expired(monkeypatch):
+    monkeypatch.setattr(rag_engine.settings, "QUERY_REWRITE_ENABLED", True)
+    mock_generate = AsyncMock()
+    with patch.object(rag_engine.client.aio.models, "generate_content", mock_generate):
+        result = asyncio.run(
+            rag_engine.rewrite_query(
+                "Câu hỏi gốc",
+                [{"role": "user", "content": "lịch sử"}],
+                deadline=rag_engine.time.monotonic() - 1,
+            )
+        )
+
+    assert result == "Câu hỏi gốc"
+    mock_generate.assert_not_awaited()
+
+
+def test_rewrite_query_uses_lightest_lite_model_and_preserves_vietnamese(monkeypatch):
+    monkeypatch.setattr(rag_engine.settings, "QUERY_REWRITE_ENABLED", True)
+    response = MagicMock(text="  Anh ấy bị sốt xuất huyết thì nên làm gì?  ")
+    mock_generate = AsyncMock(return_value=response)
+    history = [{"role": "user", "content": "Bệnh nhân tên An."}]
+    with patch.object(rag_engine.client.aio.models, "generate_content", mock_generate):
+        result = asyncio.run(rag_engine.rewrite_query("Anh ấy bị sao?", history))
+
+    assert result == "Anh ấy bị sốt xuất huyết thì nên làm gì?"
+    assert mock_generate.call_args.kwargs["model"] == rag_engine.LLM_MODELS[-1]
+    assert "Bệnh nhân tên An." in mock_generate.call_args.kwargs["contents"]
+    assert "Giữ nguyên dấu tiếng Việt." in (
+        mock_generate.call_args.kwargs["config"].system_instruction
+    )
+
+
+@pytest.mark.parametrize(
+    "response_text",
+    ["   ", "x" * (rag_engine.MAX_REWRITTEN_QUERY_CHARS + 1)],
+)
+def test_rewrite_query_falls_back_for_empty_or_long_output(monkeypatch, response_text):
+    monkeypatch.setattr(rag_engine.settings, "QUERY_REWRITE_ENABLED", True)
+    mock_generate = AsyncMock(return_value=MagicMock(text=response_text))
+    with patch.object(rag_engine.client.aio.models, "generate_content", mock_generate):
+        result = asyncio.run(
+            rag_engine.rewrite_query("Câu hỏi gốc", [{"role": "user", "content": "lịch sử"}])
+        )
+
+    assert result == "Câu hỏi gốc"
+
+
+@pytest.mark.parametrize("error", [_api_error(429), TimeoutError("timed out")])
+def test_rewrite_query_falls_back_immediately_on_error(monkeypatch, error):
+    monkeypatch.setattr(rag_engine.settings, "QUERY_REWRITE_ENABLED", True)
+    mock_generate = AsyncMock(side_effect=error)
+    with patch.object(rag_engine.client.aio.models, "generate_content", mock_generate):
+        result = asyncio.run(
+            rag_engine.rewrite_query("Câu hỏi gốc", [{"role": "user", "content": "lịch sử"}])
+        )
+
+    assert result == "Câu hỏi gốc"
+    mock_generate.assert_awaited_once()
+
+
 def test_invalid_response_schema_raises_non_retryable_error():
     response = MagicMock(parsed=None, text="{}")
     mock_generate = AsyncMock(return_value=response)

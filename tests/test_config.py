@@ -133,3 +133,15 @@ def test_llm_models_default(monkeypatch):
         "gemini-3.5-flash-lite",
         "gemini-3.1-flash-lite",
     ]
+
+
+def test_query_rewrite_is_disabled_by_default(monkeypatch):
+    monkeypatch.delenv("QUERY_REWRITE_ENABLED", raising=False)
+
+    settings = Settings(
+        _env_file=None,
+        GEMINI_API_KEY="test",
+        POSTGRES_PASSWORD="test",
+    )
+
+    assert settings.QUERY_REWRITE_ENABLED is False
