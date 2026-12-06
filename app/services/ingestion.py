@@ -1,5 +1,7 @@
+import csv
 import logging
 import re
+import unicodedata
 from collections import Counter
 from pathlib import Path
 
@@ -44,6 +46,105 @@ BOLD_CHURCH_TITLE_PATTERN = re.compile(r"^[ \t]*\*\*_([^*\n].*?)_\*\*[ \t]*$")
 
 class HeadingPatternMismatchError(ValueError):
     """Raised when strict ingestion finds an h4 title outside the configured format."""
+
+
+class SourceTitleMismatchError(ValueError):
+    """Raised when a verified source title is not present in the PDF headings."""
+
+
+def _normalize_title_key(title: str) -> str:
+    return " ".join(unicodedata.normalize("NFC", title).casefold().split())
+
+
+def load_source_urls(pdf_path: str | Path) -> dict[str, str]:
+    """Load verified title-to-URL mappings from the PDF's optional companion CSV."""
+    csv_path = Path(pdf_path).with_suffix(".sources.csv")
+    if not csv_path.exists():
+        return {}
+
+    with csv_path.open(encoding="utf-8-sig", newline="") as sources_file:
+        reader = csv.DictReader(sources_file)
+        fieldnames = set(reader.fieldnames or [])
+        url_column = "source_url" if "source_url" in fieldnames else "url"
+        required_columns = {"title", "verified_at", url_column}
+        missing_columns = required_columns.difference(fieldnames)
+        if missing_columns:
+            missing = ", ".join(sorted(missing_columns))
+            raise ValueError(
+                f"Source CSV {csv_path} is missing required column(s): {missing}"
+            )
+
+        source_urls: dict[str, str] = {}
+        for line_number, row in enumerate(reader, start=2):
+            if not (row.get("verified_at") or "").strip():
+                continue
+
+            title = _clean_header_text(row.get("title") or "")
+            url = (row.get(url_column) or "").strip()
+            if not title or not url:
+                raise ValueError(
+                    f"Verified source row {line_number} in {csv_path} "
+                    "must include a title and URL"
+                )
+
+            title_key = _normalize_title_key(title)
+            if title_key in source_urls:
+                raise ValueError(
+                    f"Duplicate verified source title in {csv_path}: {title!r}"
+                )
+            source_urls[title_key] = url
+
+    return source_urls
+
+
+def _attach_source_urls(
+    chunks: list[dict],
+    source_urls: dict[str, str],
+    source_name: str,
+) -> list[dict]:
+    matched_titles: set[str] = set()
+    missing_churches: set[str] = set()
+
+    for chunk in chunks:
+        headers = chunk["metadata"].get("headers")
+        if not isinstance(headers, dict):
+            continue
+
+        headings = [
+            (int(match.group(1)), title)
+            for key, title in headers.items()
+            if isinstance(title, str)
+            and title
+            and (match := re.fullmatch(r"h(\d+)", key))
+        ]
+        if not headings:
+            continue
+
+        _, deepest_title = max(headings, key=lambda heading: heading[0])
+        title_key = _normalize_title_key(deepest_title)
+        source_url = source_urls.get(title_key)
+        if source_url:
+            chunk["metadata"]["source_url"] = source_url
+            matched_titles.add(title_key)
+        elif "nhà thờ" in deepest_title.casefold():
+            missing_churches.add(deepest_title)
+
+    unmatched_titles = set(source_urls).difference(matched_titles)
+    if unmatched_titles:
+        titles = ", ".join(sorted(unmatched_titles))
+        raise SourceTitleMismatchError(
+            f"Verified source title(s) in {source_name}.sources.csv "
+            f"do not match PDF headings: {titles}"
+        )
+
+    for title in sorted(missing_churches):
+        logger.warning(
+            "Church heading in %s has no verified source URL: %r",
+            source_name,
+            title,
+        )
+
+    return chunks
 
 
 def _promote_bold_church_titles(markdown: str) -> str:
@@ -282,8 +383,9 @@ def extract_and_chunk_pdf(
 
     # 3. LÀM SẠCH NHẸ TRƯỚC KHI BĂM
     cleaned_markdown = clean_markdown_text(markdown)
+    source_urls = load_source_urls(file_path)
     if not cleaned_markdown:
-        return []
+        return _attach_source_urls([], source_urls, file_path.name)
 
     heading_pattern = get_profile().ingest.heading_pattern
     if heading_pattern is not None:
@@ -296,9 +398,10 @@ def extract_and_chunk_pdf(
         )
 
     # 4. BĂM HAI TẦNG + GẮN BREADCRUMB + METADATA
-    return chunk_markdown(
+    chunks = chunk_markdown(
         cleaned_markdown,
         source=file_path.name,
         chunk_size=chunk_size,
         chunk_overlap=chunk_overlap,
     )
+    return _attach_source_urls(chunks, source_urls, file_path.name)
