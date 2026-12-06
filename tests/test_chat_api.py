@@ -137,7 +137,7 @@ def test_chat_without_dosage_uses_profile_disclaimer(
                 answer="Answer",
                 sources=[],
                 urgency_flag=False,
-                notices=["Notice one", "Notice two"],
+                disclaimer="Unexpected model disclaimer",
             )
         ),
     )

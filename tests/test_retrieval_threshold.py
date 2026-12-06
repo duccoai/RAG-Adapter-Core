@@ -2,6 +2,7 @@ import asyncio
 import shutil
 import sys
 from pathlib import Path
+from unittest.mock import AsyncMock
 
 import pytest
 import yaml
@@ -10,7 +11,8 @@ from pydantic import ValidationError
 from app.core.config import settings
 from app.domain import profile as profile_module
 from app.domain.profile import RetrievalConfig, get_profile
-from app.services import rag_engine
+from app.schemas.answer import AnswerBase
+from app.services import chat_memory_service, rag_engine
 from scripts import evaluate
 from scripts import sweep_threshold as sweep
 
@@ -132,6 +134,38 @@ def test_retrieve_contexts_follows_domain_profile_switch(domain_root, monkeypatc
     asyncio.run(run_once())
 
     assert captured_retrieval == [0.61, 0.47, 0.61]
+
+
+def test_answer_with_memory_uses_active_profile_threshold_when_omitted(
+    domain_root,
+    monkeypatch,
+    captured_retrieval,
+):
+    monkeypatch.setattr(
+        chat_memory_service,
+        "load_history",
+        AsyncMock(return_value=[]),
+    )
+    monkeypatch.setattr(
+        chat_memory_service,
+        "_get_cached",
+        AsyncMock(return_value=None),
+    )
+    monkeypatch.setattr(chat_memory_service, "_set_cached", AsyncMock())
+    monkeypatch.setattr(chat_memory_service, "append_turn", AsyncMock())
+    monkeypatch.setattr(rag_engine, "get_answer_model", lambda: AnswerBase)
+
+    for profile_name in ("medical", "liturgy"):
+        _use_profile(monkeypatch, profile_name)
+        asyncio.run(
+            chat_memory_service.answer_with_memory(
+                user_id="same-user",
+                message="question",
+                persist_history=False,
+            )
+        )
+
+    assert captured_retrieval == [0.61, 0.47]
 
 
 def test_retrieve_contexts_explicit_threshold_overrides_profile(domain_root, monkeypatch, captured_retrieval):
