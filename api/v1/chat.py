@@ -12,7 +12,7 @@ from app.domain.schema_factory import (
     response_extra_fields,
 )
 from app.schemas.chat_schema import ChatRequest
-from app.services.chat_memory import clear_history
+from app.services.chat_memory import _key, clear_history
 from app.services.chat_memory_service import answer_with_memory
 
 ChatResponse = get_response_model()
@@ -32,7 +32,7 @@ async def chat_with_bot(payload: ChatRequest):
         category=payload.category,
     )
     await save_chat_turn(
-        user_key=user_key,
+        user_key=_key(user_key),
         request_id=str(uuid4()),
         question=payload.message,
         answer=ai_result.answer,

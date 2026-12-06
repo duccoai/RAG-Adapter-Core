@@ -25,7 +25,7 @@ from app.db.chat_history_store import (
 )
 from app.db.pgvector_store import close_db_pool, init_vector_db
 from app.db.redis_cache import close_redis, get_redis
-from app.services.chat_memory import append_turn_once
+from app.services.chat_memory import _key, append_turn_once
 from app.services.inbound_dispatcher import (
     handle_inbound,
     memory_user_id,
@@ -230,7 +230,7 @@ async def _process_delivery(
     if result_json is not None:
         result = get_answer_model().model_validate_json(result_json)
         await save_chat_turn(
-            user_key=memory_user_id(message),
+            user_key=_key(memory_user_id(message)),
             request_id=message.message_id,
             question=(message.text or "").strip(),
             answer=result.answer,

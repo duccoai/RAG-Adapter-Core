@@ -247,7 +247,7 @@ def test_chat_persists_turn_with_generated_request_id(client, monkeypatch):
 
     assert response.status_code == 200
     save_turn.assert_awaited_once_with(
-        user_key="http:telegram:1",
+        user_key=f"{profile_module.get_profile().name}:http:telegram:1",
         request_id=str(request_id),
         question="question",
         answer="answer",
@@ -292,5 +292,10 @@ def test_reset_does_not_report_success_when_storage_delete_fails(client, monkeyp
     )
 
     assert response.status_code == 500
-    redis.delete.assert_awaited_once_with("medrag:memory:http:telegram:1")
-    postgres_delete.assert_awaited_once_with("http:telegram:1")
+    redis.delete.assert_awaited_once_with(
+        f"{settings.REDIS_KEY_PREFIX}:memory:"
+        f"{profile_module.get_profile().name}:http:telegram:1"
+    )
+    postgres_delete.assert_awaited_once_with(
+        f"{profile_module.get_profile().name}:http:telegram:1"
+    )

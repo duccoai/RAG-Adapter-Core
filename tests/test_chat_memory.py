@@ -1,4 +1,5 @@
 import asyncio
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
@@ -101,6 +102,19 @@ def test_memory_key_has_ttl_within_limit():
     assert 0 < ttl <= settings.REDIS_MEMORY_TTL_SECONDS
 
 
+def test_memory_keys_include_profile_name(monkeypatch):
+    monkeypatch.setattr(
+        chat_memory,
+        "get_profile",
+        lambda: SimpleNamespace(name="medical"),
+    )
+
+    assert chat_memory._key(USER) == f"medical:{USER}"
+    assert chat_memory._memory_key(USER) == (
+        f"{settings.REDIS_KEY_PREFIX}:memory:medical:{USER}"
+    )
+
+
 # Ca 4: nội dung dài hơn REDIS_MEMORY_MAX_CHARS bị cắt và có "..."
 def test_long_content_is_clipped(monkeypatch):
     monkeypatch.setattr(settings, "REDIS_MEMORY_MAX_CHARS", 10)
@@ -152,7 +166,7 @@ def test_identical_question_without_history_hits_cache(monkeypatch):
     assert rag_mock.await_count == 1
     assert second.answer == first.answer == "Đáp án cache"
     assert load_recent_chat_turns.await_count == 2
-    delete_chat_turns.assert_awaited_once_with(USER)
+    delete_chat_turns.assert_awaited_once_with(chat_memory._key(USER))
 
 
 # Ca 7: câu hỏi cấp cứu trả cảnh báo, không gọi RAG, không tạo khóa cache hay memory

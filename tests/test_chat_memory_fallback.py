@@ -59,7 +59,7 @@ def test_cache_miss_restores_recent_postgres_turns_in_order(monkeypatch):
     assert [json.loads(item) for item in redis.items] == expected
     assert redis.expiry == settings.REDIS_MEMORY_TTL_SECONDS
     load_recent.assert_awaited_once_with(
-        user_key,
+        chat_memory._key(user_key),
         limit=settings.REDIS_MEMORY_MAX_TURNS,
         within_seconds=settings.REDIS_MEMORY_TTL_SECONDS,
     )
@@ -86,7 +86,7 @@ def test_reset_raises_if_either_store_delete_fails(monkeypatch, failure_source):
         asyncio.run(chat_memory.clear_history("test-user"))
 
     redis_delete.assert_awaited_once_with(chat_memory._memory_key("test-user"))
-    postgres_delete.assert_awaited_once_with("test-user")
+    postgres_delete.assert_awaited_once_with(chat_memory._key("test-user"))
 
 
 def test_reset_clears_both_stores_and_history_is_not_restored(monkeypatch):
@@ -115,7 +115,7 @@ def test_reset_clears_both_stores_and_history_is_not_restored(monkeypatch):
     assert database_turns == []
     assert redis.eval_calls == 0
     load_recent.assert_awaited_once_with(
-        "test-user",
+        chat_memory._key("test-user"),
         limit=settings.REDIS_MEMORY_MAX_TURNS,
         within_seconds=settings.REDIS_MEMORY_TTL_SECONDS,
     )
