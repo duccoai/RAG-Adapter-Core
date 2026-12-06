@@ -26,43 +26,38 @@ were produced.** No database rows were changed, and no experimental database
 has been created or loaded. The threshold/chunk experiments and LLM review below
 are therefore pending; values are intentionally not estimated or fabricated.
 
-## Liturgy evaluation (2026-12-04)
+## Liturgy evaluation (2026-12-06)
 
-The liturgy question sets contain 40 Dev and 20 hold-out Test questions. Their
-answerable church sections are disjoint between splits. Each row has an
-`expected_sections` value matching an extracted `h4`, plus a reference answer
-and an evidence quote.
+The Dev and hold-out Test sets contain 40 and 20 questions, respectively. All
+`expected_sections` now use the clean church titles from the source PDF. The
+ingestion step also promotes standalone bold church-title lines to Markdown
+h4 headings so all 43 church titles are represented in chunk metadata. Review
+of all out-of-scope questions found none about solemn or obligatory feast days;
+the new solemn-feast (`1.2`) and obligation-day (`1.3`) sections therefore did
+not require any out-of-scope relabeling.
 
-| Split | Questions | Aggregation | Out of scope: outside domain | Out of scope: missing church |
-|---|---:|---:|---:|---:|
-| Dev | 40 | 4 | 7 | 8 |
-| Test | 20 | 4 | 3 | 2 |
+The liturgy PDF was re-ingested with `--strict` into `liturgy_documents` in
+`medical_db`: 53 chunks were inserted and 49 old chunks replaced. No heading
+pattern mismatch was found. Evaluation used the profile threshold **0.64**,
+`gemini-embedding-001`, and the local working tree based on commit `6ccfff5`.
 
-Both evaluator commands were attempted with `DOMAIN_PROFILE=liturgy` and
-threshold 0.5. They stopped on the first question with
-`relation "liturgy_documents" does not exist` in `medical_db`. The local
-PostgreSQL search failed after the query-embedding step returned. The local
-instance has no separate liturgy database, so no complete retrievals or
-metrics were produced. This is **not** a Gemini quota result; the failure was
-the missing table, and no metrics are estimated.
+| Split | Run time (+07:00) | Questions | Hit@3 | MRR | Correct refusal | Outside-domain refusal | Missing-church refusal | Aggregation Hit@3 / MRR | False refusal | p50 / p95 |
+|---|---|---:|---:|---:|---:|---:|---:|---|---:|---:|
+| Dev | 2026-12-06 17:42:37 | 40 | 100.0% | 1.0000 | 46.7% (7/15) | 100.0% (7/7) | 0.0% (0/8) | 100.0% / 1.0000 (4) | 0.0% (0/25) | 372.1 / 452.6 ms |
+| Test | 2026-12-06 17:44:33 | 20 | 93.3% | 0.9333 | 60.0% (3/5) | 100.0% (3/3) | 0.0% (0/2) | 75.0% / 0.7500 (4) | 0.0% (0/15) | 351.8 / 606.6 ms |
 
-Commands attempted from PowerShell:
+Reproduce from the repository root with the local PostgreSQL container and
+embedding quota available:
 
 ```powershell
 $env:DOMAIN_PROFILE = "liturgy"
-python scripts/evaluate.py --split dev --threshold 0.5
-python scripts/evaluate.py --split test --threshold 0.5
-Remove-Item Env:\DOMAIN_PROFILE
+.\.venv\Scripts\python.exe scripts\ingest_pdfs.py --strict
+.\.venv\Scripts\python.exe scripts\evaluate.py --split dev
+.\.venv\Scripts\python.exe scripts\evaluate.py --split test
 ```
 
-| Split | Retrievals completed | Overall Hit@3 / MRR | Outside-domain refusal rate | Missing-church refusal rate | Aggregation Hit@3 / MRR | Status |
-|---|---:|---|---|---|---|---|
-| Dev | 0/40 | chưa chạy | chưa chạy (0/7) | chưa chạy (0/8) | chưa chạy (0/4) | Blocked: missing `liturgy_documents` table |
-| Test | 0/20 | chưa chạy | chưa chạy (0/3) | chưa chạy (0/2) | chưa chạy (0/4) | Blocked: missing `liturgy_documents` table |
-
-Create and populate the liturgy index in a PostgreSQL database before rerunning
-these commands. The evaluator is read-only and does not ingest the PDF or
-create the missing table.
+The first combined evaluation attempt hit Gemini's per-minute embedding quota
+during Test; Test completed successfully on retry after the quota window reset.
 
 ## Reproducible runs
 

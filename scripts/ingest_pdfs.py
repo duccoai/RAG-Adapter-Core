@@ -17,7 +17,10 @@ from app.db.pgvector_store import (
     init_vector_db,
 )
 from app.domain.profile import IngestConfig, get_profile
-from app.services.ingestion import extract_and_chunk_pdf
+from app.services.ingestion import (
+    HeadingPatternMismatchError,
+    extract_and_chunk_pdf,
+)
 from app.services.rag_engine import (
     replace_document_source,
     retrieve_contexts,
@@ -54,6 +57,7 @@ async def _ingest_one_file(
     default_category: str | None,
     chunk_size: int,
     chunk_overlap: int,
+    strict: bool,
 ) -> FileIngestResult:
     """Nạp một file PDF. Lỗi được ném ra ngoài để vòng lặp chính ghi nhận và chạy tiếp file kế tiếp."""
     file_start = time.perf_counter()
@@ -63,6 +67,7 @@ async def _ingest_one_file(
         pdf_path,
         chunk_size=chunk_size,
         chunk_overlap=chunk_overlap,
+        strict=strict,
     )
     if not chunks:
         print(f"   ⚠️ Không có chunk hợp lệ trong {pdf_path.name}, bỏ qua.\n")
@@ -128,6 +133,7 @@ async def run_ingestion_pipeline(
     default_category: str | None = None,
     chunk_size: int | None = None,
     chunk_overlap: int | None = None,
+    strict: bool = False,
 ) -> list[FileIngestResult]:
     profile = get_profile() if RAW_PDF_DIR is None or default_category is None else None
     if default_category is None:
@@ -165,7 +171,10 @@ async def run_ingestion_pipeline(
                     default_category,
                     chunk_size,
                     chunk_overlap,
+                    strict,
                 )
+            except HeadingPatternMismatchError:
+                raise
             except Exception as exc:
                 logger.exception("Nạp file %s thất bại", pdf_path.name)
                 print(f"   ❌ Lỗi khi nạp {pdf_path.name}: {exc}. Chuyển sang file kế tiếp.\n")
@@ -211,6 +220,11 @@ if __name__ == "__main__":
     parser.add_argument("--category", help="Category gắn cho các PDF (mặc định lấy từ domain profile).")
     parser.add_argument("--chunk-size", type=int)
     parser.add_argument("--chunk-overlap", type=int)
+    parser.add_argument(
+        "--strict",
+        action="store_true",
+        help="Dừng ngay nếu tiêu đề h4 không khớp ingest.heading_pattern.",
+    )
     args = parser.parse_args()
     ingest_config = get_profile().ingest
     chunk_size = (
@@ -230,13 +244,18 @@ if __name__ == "__main__":
             parser.error("--database phải khác database mặc định để tránh ghi đè DB chính.")
         settings.POSTGRES_SERVER = "localhost"
         settings.POSTGRES_DB = args.database
-    run_results = asyncio.run(
-        run_ingestion_pipeline(
-            default_category=args.category,
-            chunk_size=chunk_size,
-            chunk_overlap=chunk_overlap,
+    try:
+        run_results = asyncio.run(
+            run_ingestion_pipeline(
+                default_category=args.category,
+                chunk_size=chunk_size,
+                chunk_overlap=chunk_overlap,
+                strict=args.strict,
+            )
         )
-    )
+    except HeadingPatternMismatchError as exc:
+        logger.error("%s", exc)
+        sys.exit(1)
     # Trả mã thoát khác 0 nếu có file thất bại để CI/cron phát hiện được
     if any(r.status == "failed" for r in run_results):
         sys.exit(1)

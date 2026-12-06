@@ -1,3 +1,4 @@
+import logging
 from types import SimpleNamespace
 
 import pymupdf
@@ -9,6 +10,7 @@ from app.services.ingestion import (
     chunk_markdown,
     clean_markdown_text,
     extract_and_chunk_pdf,
+    validate_heading_pattern,
 )
 
 
@@ -92,6 +94,70 @@ def test_chunk_markdown_inherits_headers_and_builds_breadcrumb():
 
     last = chunks[-1]
     assert last["content"] == "Tiêu đề: Chương 1 > Mục A > Mục A.1\nNội dung: Nội dung ngắn."
+
+
+def test_heading_pattern_warns_for_malformed_liturgy_h4_and_strict_rejects(caplog):
+    markdown = "#### Vấp.1 Nhà thờ Hạnh Thông Tây"
+    pattern = r"^(?:\d+\.\d+\.\d+ Cụm .+|Nhà thờ .+)$"
+
+    with caplog.at_level(logging.WARNING, logger=ingestion.__name__):
+        mismatches = validate_heading_pattern(
+            markdown,
+            source="liturgy.pdf",
+            heading_pattern=pattern,
+        )
+
+    assert mismatches == ["Vấp.1 Nhà thờ Hạnh Thông Tây"]
+    assert "Vấp.1 Nhà thờ Hạnh Thông Tây" in caplog.text
+    assert any(record.levelno == logging.WARNING for record in caplog.records)
+    with pytest.raises(ingestion.HeadingPatternMismatchError, match="Vấp.1"):
+        validate_heading_pattern(
+            markdown,
+            source="liturgy.pdf",
+            heading_pattern=pattern,
+            strict=True,
+        )
+
+
+def test_extract_promotes_bold_church_title_to_h4(tmp_path, monkeypatch):
+    pdf_path = tmp_path / "liturgy.pdf"
+    pdf_path.write_bytes(b"%PDF-1.4")
+    markdown = (
+        "### 3.2 Khu vực Quận 3\n\n"
+        "**_Nhà thờ Kỳ Đồng (Đức Mẹ Hằng Cứu Giúp)_**\n\n"
+        "Giờ lễ Chúa Nhật: 05:00."
+    )
+    monkeypatch.setattr(ingestion, "pdf_to_markdown", lambda _: markdown)
+    monkeypatch.setattr(
+        ingestion,
+        "get_profile",
+        lambda: SimpleNamespace(
+            ingest=IngestConfig(
+                header_levels=4,
+                heading_pattern=r"^(?:\d+\.\d+\.\d+ Cụm .+|Nhà thờ .+)$",
+            )
+        ),
+    )
+
+    chunks = extract_and_chunk_pdf(pdf_path)
+
+    assert chunks[0]["metadata"]["headers"]["h4"] == (
+        "Nhà thờ Kỳ Đồng (Đức Mẹ Hằng Cứu Giúp)"
+    )
+
+
+@pytest.mark.parametrize(
+    "heading",
+    ["Nhà thờ Hạnh Thông Tây", "3.10.1 Cụm Thủ Đức (Thủ Đức cũ)"],
+)
+def test_heading_pattern_accepts_standard_liturgy_h4(heading):
+    pattern = r"^(?:\d+\.\d+\.\d+ Cụm .+|Nhà thờ .+)$"
+
+    assert validate_heading_pattern(
+        f"#### {heading}",
+        source="liturgy.pdf",
+        heading_pattern=pattern,
+    ) == []
 
 
 @pytest.fixture

@@ -9,6 +9,7 @@ ingest:
   chunk_size: 1500
   chunk_overlap: 100
   header_levels: 4
+  heading_pattern: '^(?:\d+\.\d+\.\d+ Cụm .+|Nhà thờ .+)$'
 
 retrieval:
   similarity_threshold: 0.64
