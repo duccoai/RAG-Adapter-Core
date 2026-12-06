@@ -1,10 +1,13 @@
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 import app.channels.formatting as formatting
 import app.domain.schema_factory as schema_factory
+from app.core.config import settings
 from app.channels.formatting import result_to_text
+from app.domain import profile as profile_module
 from app.domain.profile import get_profile
 from app.schemas.answer import AnswerBase
 from app.schemas.medical import MedicalResponseSchema
@@ -122,7 +125,14 @@ def test_format_renders_configured_fields_in_order_before_sources_and_disclaimer
 ):
     profile = SimpleNamespace(
         labels=SimpleNamespace(sources="Sources:"),
-        messages=SimpleNamespace(disclaimer="Profile disclaimer"),
+        messages=SimpleNamespace(
+            disclaimer="Profile disclaimer",
+            no_context="No context",
+        ),
+        citation=SimpleNamespace(
+            document_label="Tài liệu tổng hợp",
+            document_url="https://example.com/compiled",
+        ),
         channel_fields=[
             SimpleNamespace(field="first_extra", label="First:"),
             SimpleNamespace(field="second_extra", label="Second:"),
@@ -145,9 +155,59 @@ def test_format_renders_configured_fields_in_order_before_sources_and_disclaimer
         "Answer\n\n"
         "First: one\n\n"
         "Second: two\n\n"
-        "Sources:\n- Document\n\n"
+        "Sources:\n- Document\n- Tài liệu tổng hợp: https://example.com/compiled\n\n"
         "Profile disclaimer"
     )
+
+
+def test_format_skips_compiled_document_link_for_no_context(monkeypatch):
+    profile = SimpleNamespace(
+        labels=SimpleNamespace(sources="Sources:"),
+        messages=SimpleNamespace(
+            no_context="No context",
+            disclaimer="",
+        ),
+        citation=SimpleNamespace(
+            document_label="Tài liệu tổng hợp",
+            document_url="https://example.com/compiled",
+        ),
+        channel_fields=[],
+    )
+    monkeypatch.setattr(formatting, "get_profile", lambda: profile)
+    monkeypatch.setattr(schema_factory, "get_profile", lambda: profile)
+    result = SimpleNamespace(
+        answer="No context",
+        sources=["Existing source"],
+    )
+
+    text = result_to_text(result)
+
+    assert text == "No context\n\nSources:\n- Existing source"
+    assert "Tài liệu tổng hợp" not in text
+
+
+def test_medical_sources_keep_legacy_format_without_repository_link(monkeypatch):
+    repo_root = Path(__file__).resolve().parents[1]
+    monkeypatch.setattr(settings, "DOMAIN_PROFILE", "medical")
+    monkeypatch.setattr(
+        settings,
+        "DOMAIN_PROFILE_DIR",
+        str(repo_root / "config" / "domains"),
+    )
+    profile_module.get_profile.cache_clear()
+    try:
+        profile = formatting.get_profile()
+        result = _result(sources=["Tài liệu y khoa"])
+
+        assert result_to_text(result) == (
+            f"{result.answer}\n\n"
+            f"{profile.labels.sources}\n- Tài liệu y khoa\n\n"
+            f"{profile.messages.disclaimer}"
+        )
+        assert profile.citation.document_label is None
+        assert profile.citation.document_url is None
+    finally:
+        profile_module.get_profile.cache_clear()
 
 
 def test_format_only_lists_unique_non_empty_sources_in_order():

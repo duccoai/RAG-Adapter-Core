@@ -2,7 +2,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from app.domain.profile import get_profile
 
-ANSWER_SCHEMA_VERSION = "v1"
+ANSWER_SCHEMA_VERSION = "v2"
 
 
 class AnswerBase(BaseModel):

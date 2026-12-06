@@ -47,7 +47,7 @@ async def send_message(
     """Gửi một tin văn bản tới chat Telegram qua Bot API.
 
     POST {TELEGRAM_API_BASE_URL}/bot<TOKEN>/sendMessage
-    body: {"chat_id": <chat_id>, "text": "<text>"}
+    body includes link_preview_options with previews disabled.
 
     Telegram 429 được retry sau đúng retry_after; lỗi connect và 5xx an toàn có
     tối đa một lần retry. Timeout không retry vì Telegram có thể đã nhận tin.
@@ -56,7 +56,11 @@ async def send_message(
     from app.core.config import settings
 
     url = _build_send_message_url()
-    payload = {"chat_id": chat_id, "text": text}
+    payload = {
+        "chat_id": chat_id,
+        "text": text,
+        "link_preview_options": {"is_disabled": True},
+    }
     deadline = resolve_outbound_deadline(
         deadline,
         settings.INBOUND_MESSAGE_TIMEOUT_SECONDS,

@@ -146,6 +146,113 @@ def test_extract_promotes_bold_church_title_to_h4(tmp_path, monkeypatch):
     )
 
 
+@pytest.mark.parametrize("url_column", ["url", "source_url"])
+def test_load_source_urls_reads_bom_and_only_verified_rows(tmp_path, url_column):
+    pdf_path = tmp_path / "liturgy.pdf"
+    csv_path = tmp_path / "liturgy.sources.csv"
+    csv_path.write_text(
+        f"\ufefftitle,{url_column},verified_at\n"
+        f"  Nhà thờ A  ,https://example.com/a,2026-12-04\n"
+        f"Nhà thờ B,https://example.com/b,\n",
+        encoding="utf-8",
+    )
+
+    assert ingestion.load_source_urls(pdf_path) == {
+        "nhà thờ a": "https://example.com/a",
+    }
+
+
+def test_extract_and_chunk_pdf_attaches_url_to_deepest_heading(
+    tmp_path, monkeypatch
+):
+    pdf_path = tmp_path / "liturgy.pdf"
+    pdf_path.write_bytes(b"%PDF-1.4")
+    pdf_path.with_suffix(".sources.csv").write_text(
+        "title,url,verified_at\n"
+        "Nhà thờ Kỳ Đồng,https://example.com/ky-dong,2026-12-04\n",
+        encoding="utf-8",
+    )
+    markdown = (
+        "### 3.2 Khu vực Quận 3\n\n"
+        "#### Nhà thờ Kỳ Đồng\n\n"
+        "Giờ lễ Chúa Nhật: 05:00."
+    )
+    monkeypatch.setattr(ingestion, "pdf_to_markdown", lambda _: markdown)
+    monkeypatch.setattr(
+        ingestion,
+        "get_profile",
+        lambda: SimpleNamespace(
+            ingest=IngestConfig(
+                header_levels=4,
+                heading_pattern=r"^Nhà thờ .+$",
+            )
+        ),
+    )
+
+    chunks = extract_and_chunk_pdf(pdf_path)
+
+    assert chunks[0]["metadata"]["headers"] == {
+        "h3": "3.2 Khu vực Quận 3",
+        "h4": "Nhà thờ Kỳ Đồng",
+    }
+    assert chunks[0]["metadata"]["source_url"] == "https://example.com/ky-dong"
+
+
+def test_extract_and_chunk_pdf_warns_for_church_without_verified_url(
+    tmp_path, monkeypatch, caplog
+):
+    pdf_path = tmp_path / "liturgy.pdf"
+    pdf_path.write_bytes(b"%PDF-1.4")
+    pdf_path.with_suffix(".sources.csv").write_text(
+        "title,url,verified_at\nNhà thờ Kỳ Đồng,https://example.com,",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(
+        ingestion,
+        "pdf_to_markdown",
+        lambda _: "#### Nhà thờ Kỳ Đồng\n\nGiờ lễ Chúa Nhật: 05:00.",
+    )
+    monkeypatch.setattr(
+        ingestion,
+        "get_profile",
+        lambda: SimpleNamespace(
+            ingest=IngestConfig(header_levels=4, heading_pattern=r"^Nhà thờ .+$")
+        ),
+    )
+
+    with caplog.at_level(logging.WARNING, logger=ingestion.__name__):
+        chunks = extract_and_chunk_pdf(pdf_path)
+
+    assert "source_url" not in chunks[0]["metadata"]
+    assert "has no verified source URL" in caplog.text
+
+
+def test_extract_and_chunk_pdf_rejects_unmatched_verified_source_title(
+    tmp_path, monkeypatch
+):
+    pdf_path = tmp_path / "liturgy.pdf"
+    pdf_path.write_bytes(b"%PDF-1.4")
+    pdf_path.with_suffix(".sources.csv").write_text(
+        "title,url,verified_at\nNhà thờ Không Có,https://example.com,2026-12-04\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(
+        ingestion,
+        "pdf_to_markdown",
+        lambda _: "#### Nhà thờ Kỳ Đồng\n\nGiờ lễ Chúa Nhật: 05:00.",
+    )
+    monkeypatch.setattr(
+        ingestion,
+        "get_profile",
+        lambda: SimpleNamespace(
+            ingest=IngestConfig(header_levels=4, heading_pattern=r"^Nhà thờ .+$")
+        ),
+    )
+
+    with pytest.raises(ingestion.SourceTitleMismatchError, match="nhà thờ không có"):
+        extract_and_chunk_pdf(pdf_path)
+
+
 @pytest.mark.parametrize(
     "heading",
     ["Nhà thờ Hạnh Thông Tây", "3.10.1 Cụm Thủ Đức (Thủ Đức cũ)"],

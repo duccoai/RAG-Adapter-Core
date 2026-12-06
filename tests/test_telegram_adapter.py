@@ -322,7 +322,11 @@ def test_send_message_posts_to_bot_api(telegram_post):
     assert args[0] == (
         f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage"
     )
-    assert kwargs["json"] == {"chat_id": "5678", "text": "Hello"}
+    assert kwargs["json"] == {
+        "chat_id": "5678",
+        "text": "Hello",
+        "link_preview_options": {"is_disabled": True},
+    }
 
 
 def test_send_message_classifies_other_api_errors_as_business_errors(telegram_post):
