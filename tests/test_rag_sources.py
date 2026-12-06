@@ -6,19 +6,28 @@ from app.schemas.medical import MedicalResponseSchema
 from app.services import rag_engine
 
 
-def _match(source: str, headers: dict | None = None, page: int | None = None, content: str = "nội dung") -> dict:
+def _match(
+    source: str,
+    headers: dict | None = None,
+    page: int | None = None,
+    content: str = "nội dung",
+    source_url: str | None = None,
+) -> dict:
     meta: dict = {"source": source}
     if headers is not None:
         meta["headers"] = headers
     if page is not None:
         meta["page"] = page
+    if source_url is not None:
+        meta["source_url"] = source_url
     return {"content": content, "similarity": 0.9, "metadata": meta}
 
 
-def _response_with_sources(sources: list[str]) -> MagicMock:
+def _response_with_sources(sources: list[str], answer: str | None = None) -> MagicMock:
     response = MagicMock()
     response.parsed = MedicalResponseSchema(
-        answer="Nên nghỉ ngơi và uống đủ nước, hỏi ý kiến bác sĩ nếu triệu chứng kéo dài.",
+        answer=answer
+        or "Nên nghỉ ngơi và uống đủ nước, hỏi ý kiến bác sĩ nếu triệu chứng kéo dài.",
         recommended_dosage=None,
         sources=sources,
         urgency_flag=False,
@@ -42,6 +51,18 @@ def test_build_citation_defaults_source_when_missing():
     assert rag_engine._build_citation({}) == "Tài liệu y khoa"
 
 
+def test_build_citation_uses_deepest_title_and_source_url():
+    meta = {
+        "source": "liturgy.pdf",
+        "headers": {"h2": "Quận 3", "h4": "Nhà thờ A"},
+        "source_url": "https://example.com/church-a",
+    }
+
+    assert rag_engine._build_citation(meta) == (
+        "Nhà thờ A: https://example.com/church-a"
+    )
+
+
 # --- _build_source_index ---
 
 def test_build_source_index_maps_full_citation_and_bare_source_name():
@@ -60,6 +81,20 @@ def test_build_source_index_keeps_first_citation_for_duplicate_keys():
     index = rag_engine._build_source_index(matches)
 
     assert index[rag_engine._normalize_source_key("Dengue.pdf")] == "Dengue.pdf (Trang 1)"
+
+
+def test_build_source_index_maps_linked_title_and_url_not_filename():
+    match = _match(
+        "liturgy.pdf",
+        headers={"h2": "Quận 3", "h4": "Nhà thờ A"},
+        source_url="https://example.com/church-a",
+    )
+    index = rag_engine._build_source_index([match])
+    citation = "Nhà thờ A: https://example.com/church-a"
+
+    assert index[rag_engine._normalize_source_key("Nhà thờ A")] == citation
+    assert index[rag_engine._normalize_source_key("https://example.com/church-a")] == citation
+    assert rag_engine._normalize_source_key("liturgy.pdf") not in index
 
 
 # --- _verify_sources ---
@@ -113,6 +148,25 @@ def test_verify_sources_returns_empty_without_index():
     assert rag_engine._verify_sources(["Dengue.pdf"], {}) == []
 
 
+def test_cited_by_answer_matches_whole_church_names_in_match_order():
+    matches = [
+        _match(
+            "liturgy.pdf",
+            headers={"h4": "Nhà thờ A"},
+            source_url="https://example.com/a",
+        ),
+        _match(
+            "liturgy.pdf",
+            headers={"h4": "Nhà thờ An"},
+            source_url="https://example.com/an",
+        ),
+    ]
+
+    assert rag_engine._cited_by_answer("Tôi muốn đến NHÀ THỜ An.", matches) == [
+        "Nhà thờ An: https://example.com/an"
+    ]
+
+
 # --- generate_answer ---
 
 def test_generate_medical_answer_filters_llm_sources_with_index():
@@ -134,6 +188,83 @@ def test_generate_medical_answer_returns_no_sources_without_index():
         result = asyncio.run(rag_engine.generate_answer("sốt", ["ctx"]))
 
     assert result.sources == []
+
+
+def test_generate_liturgy_answer_merges_answer_mentions_in_match_order():
+    matches = [
+        _match(
+            "liturgy.pdf",
+            headers={"h4": "Nhà thờ A"},
+            source_url="https://example.com/a",
+        ),
+        _match(
+            "liturgy.pdf",
+            headers={"h4": "Nhà thờ B"},
+            source_url="https://example.com/b",
+        ),
+    ]
+    index = rag_engine._build_source_index(matches)
+    mock_generate = AsyncMock(
+        return_value=_response_with_sources(
+            ["Nhà thờ B"],
+            answer="Xin tham dự tại Nhà thờ A và Nhà thờ B.",
+        )
+    )
+    with patch.object(rag_engine.client.aio.models, "generate_content", mock_generate):
+        result = asyncio.run(
+            rag_engine.generate_answer(
+                "giờ lễ",
+                ["ctx"],
+                source_index=index,
+                matches=matches,
+            )
+        )
+
+    assert result.sources == [
+        "Nhà thờ A: https://example.com/a",
+        "Nhà thờ B: https://example.com/b",
+    ]
+
+
+def test_answer_query_includes_linked_church_named_in_answer():
+    matches = [
+        _match(
+            "liturgy.pdf",
+            headers={"h4": "Nhà thờ A"},
+            source_url="https://example.com/a",
+        )
+    ]
+    mock_generate = AsyncMock(
+        return_value=_response_with_sources(
+            [],
+            answer="Giờ lễ tại Nhà thờ A được ghi trong tài liệu.",
+        )
+    )
+    with patch.object(rag_engine, "retrieve_contexts", AsyncMock(return_value=matches)), \
+            patch.object(rag_engine.client.aio.models, "generate_content", mock_generate):
+        result = asyncio.run(rag_engine.answer_query("giờ lễ nhà thờ A"))
+
+    assert result.sources == ["Nhà thờ A: https://example.com/a"]
+
+
+def test_generate_medical_answer_keeps_llm_verified_source_order():
+    matches = [
+        _match("A.pdf", page=1),
+        _match("B.pdf", page=2),
+    ]
+    index = rag_engine._build_source_index(matches)
+    mock_generate = AsyncMock(return_value=_response_with_sources(["B.pdf", "A.pdf"]))
+    with patch.object(rag_engine.client.aio.models, "generate_content", mock_generate):
+        result = asyncio.run(
+            rag_engine.generate_answer(
+                "sốt",
+                ["ctx"],
+                source_index=index,
+                matches=matches,
+            )
+        )
+
+    assert result.sources == ["B.pdf (Trang 2)", "A.pdf (Trang 1)"]
 
 
 # --- answer_query (end-to-end with mocked retrieval and LLM) ---

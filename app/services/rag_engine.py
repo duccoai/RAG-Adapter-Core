@@ -1,6 +1,7 @@
 import logging
 import math
 import asyncio
+import re
 import time
 import unicodedata
 
@@ -299,8 +300,10 @@ async def generate_answer(
     source_index: dict[str, str] | None = None,
     deadline: float | None = None,
     history: list[dict[str, str]] | None = None,
+    matches: list[dict] | None = None,
 ) -> AnswerBase:
     """source_index: map từ khóa chuẩn hóa -> trích dẫn chuẩn (sinh từ metadata). Dùng để kiểm chứng sources của LLM.
+    matches: các đoạn đã truy xuất, dùng để giữ nguồn nhà thờ được nhắc trong câu trả lời.
     deadline: thời điểm kết thúc tổng (time.monotonic). Mỗi model chỉ được dùng tối đa phần thời gian còn lại."""
 
     emergency_response = check_input_guardrail(query)
@@ -342,8 +345,23 @@ async def generate_answer(
                 timeout=model_budget,
             )
             # Không tin sources do LLM sinh: chỉ giữ những nguồn khớp với tài liệu đã truy xuất
+            verified_sources = _verify_sources(result.sources, source_index or {})
+            linked_matches = [
+                item
+                for item in matches or []
+                if (item.get("metadata") or {}).get("source_url")
+            ]
+            if linked_matches:
+                included_sources = set(verified_sources)
+                included_sources.update(_cited_by_answer(result.answer, linked_matches))
+                ordered_sources: list[str] = []
+                for item in matches or []:
+                    citation = _build_citation(item.get("metadata") or {})
+                    if citation in included_sources and citation not in ordered_sources:
+                        ordered_sources.append(citation)
+                verified_sources = ordered_sources
             return result.model_copy(
-                update={"sources": _verify_sources(result.sources, source_index or {})}
+                update={"sources": verified_sources}
             )
 
         except NonRetryableError:
@@ -400,10 +418,30 @@ async def generate_answer(
         "Dịch vụ tư vấn AI tạm thời quá tải hoặc hết thời gian phản hồi, vui lòng thử lại sau ít phút."
     ) from last_error
 
+def _deepest_title(headers: object) -> str | None:
+    if not isinstance(headers, dict):
+        return None
+
+    titled_headers = []
+    for key, value in headers.items():
+        match = re.fullmatch(r"h(\d+)", key)
+        if match and isinstance(value, str) and value.strip():
+            titled_headers.append((int(match.group(1)), value.strip()))
+    if not titled_headers:
+        return None
+    return max(titled_headers, key=lambda header: header[0])[1]
+
+
 def _build_citation(meta: dict) -> str:
     """Tạo trích dẫn chuẩn từ metadata: tên nguồn + tiêu đề phân cấp hoặc số trang nếu có"""
     source = meta.get("source", get_profile().messages.default_citation_source)
     headers = meta.get("headers")
+    source_url = meta.get("source_url")
+
+    if source_url:
+        title = _deepest_title(headers)
+        if title:
+            return f"{title}: {source_url}"
 
     # Ghép chuỗi phân cấp tiêu đề (h1 > h2...) nếu có, không thì fallback sang số trang hoặc tên nguồn
     if isinstance(headers, dict) and headers:
@@ -420,16 +458,50 @@ def _normalize_source_key(value: str) -> str:
 
 
 def _build_source_index(matches: list[dict]) -> dict[str, str]:
-    """Lập bảng tra cứu từ tên nguồn và trích dẫn đầy đủ -> trích dẫn chuẩn lấy từ metadata đã truy xuất"""
+    """Lập bảng tra cứu từ trích dẫn, tiêu đề và URL về trích dẫn chuẩn."""
     index: dict[str, str] = {}
     for item in matches:
         meta = item.get("metadata") or {}
         citation = _build_citation(meta)
         index.setdefault(_normalize_source_key(citation), citation)
+
+        source_url = meta.get("source_url")
+        if source_url:
+            title = _deepest_title(meta.get("headers"))
+            if title:
+                index.setdefault(_normalize_source_key(title), citation)
+            index.setdefault(_normalize_source_key(str(source_url)), citation)
+            continue
+
         source = meta.get("source")
         if source:
             index.setdefault(_normalize_source_key(str(source)), citation)
     return index
+
+
+def _cited_by_answer(answer: str, matches: list[dict]) -> list[str]:
+    """Trả về trích dẫn nhà thờ có tiêu đề xuất hiện trong câu trả lời, theo thứ tự matches."""
+    normalized_answer = _normalize_source_key(answer)
+    citations: list[str] = []
+    for item in matches:
+        meta = item.get("metadata") or {}
+        if not meta.get("source_url"):
+            continue
+
+        title = _deepest_title(meta.get("headers"))
+        if not title:
+            continue
+        normalized_title = _normalize_source_key(title)
+        if not re.search(
+            rf"(?<!\w){re.escape(normalized_title)}(?!\w)",
+            normalized_answer,
+        ):
+            continue
+
+        citation = _build_citation(meta)
+        if citation not in citations:
+            citations.append(citation)
+    return citations
 
 
 def _verify_sources(llm_sources: list[str], source_index: dict[str, str]) -> list[str]:
@@ -525,4 +597,5 @@ async def answer_query(
         source_index=_build_source_index(matches),
         deadline=deadline,
         history=history,
+        matches=matches,
     )

@@ -79,7 +79,20 @@ def _build_sections(result: AnswerBase) -> list[str]:
     # Chỉ lấy nguồn đã được kiểm chứng, bỏ trùng và bỏ mục rỗng, giữ thứ tự
     unique_sources = list(dict.fromkeys(s.strip() for s in result.sources if s and s.strip()))
     if unique_sources:
-        sections.append(labels.sources + "\n" + "\n".join(f"- {s}" for s in unique_sources))
+        source_lines = [f"- {source}" for source in unique_sources]
+        citation = profile.citation
+        is_no_context = result.answer.strip() == profile.messages.no_context.strip()
+        if (
+            not is_no_context
+            and citation.document_label
+            and citation.document_label.strip()
+            and citation.document_url
+            and citation.document_url.strip()
+        ):
+            source_lines.append(
+                f"- {citation.document_label}: {citation.document_url}"
+            )
+        sections.append(labels.sources + "\n" + "\n".join(source_lines))
 
     disclaimer = get_disclaimer()
     if disclaimer:
