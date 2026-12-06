@@ -119,6 +119,33 @@ def test_heading_pattern_warns_for_malformed_liturgy_h4_and_strict_rejects(caplo
         )
 
 
+def test_extract_promotes_bold_church_title_to_h4(tmp_path, monkeypatch):
+    pdf_path = tmp_path / "liturgy.pdf"
+    pdf_path.write_bytes(b"%PDF-1.4")
+    markdown = (
+        "### 3.2 Khu vực Quận 3\n\n"
+        "**_Nhà thờ Kỳ Đồng (Đức Mẹ Hằng Cứu Giúp)_**\n\n"
+        "Giờ lễ Chúa Nhật: 05:00."
+    )
+    monkeypatch.setattr(ingestion, "pdf_to_markdown", lambda _: markdown)
+    monkeypatch.setattr(
+        ingestion,
+        "get_profile",
+        lambda: SimpleNamespace(
+            ingest=IngestConfig(
+                header_levels=4,
+                heading_pattern=r"^(?:\d+\.\d+\.\d+ Cụm .+|Nhà thờ .+)$",
+            )
+        ),
+    )
+
+    chunks = extract_and_chunk_pdf(pdf_path)
+
+    assert chunks[0]["metadata"]["headers"]["h4"] == (
+        "Nhà thờ Kỳ Đồng (Đức Mẹ Hằng Cứu Giúp)"
+    )
+
+
 @pytest.mark.parametrize(
     "heading",
     ["Nhà thờ Hạnh Thông Tây", "3.10.1 Cụm Thủ Đức (Thủ Đức cũ)"],

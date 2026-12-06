@@ -39,10 +39,23 @@ LEADING_PUNCTUATION_PATTERN = re.compile(r"^[\.\,\;\:\s]+")
 TABLE_HEADER_CELL_PATTERN = re.compile(r"\*\*.+\*\*")
 TABLE_SEPARATOR_CELL_PATTERN = re.compile(r":?-{3,}:?")
 H4_HEADING_PATTERN = re.compile(r"^####[ \t]+(.+?)[ \t]*$", re.MULTILINE)
+BOLD_CHURCH_TITLE_PATTERN = re.compile(r"^[ \t]*\*\*_([^*\n].*?)_\*\*[ \t]*$")
 
 
 class HeadingPatternMismatchError(ValueError):
     """Raised when strict ingestion finds an h4 title outside the configured format."""
+
+
+def _promote_bold_church_titles(markdown: str) -> str:
+    lines = markdown.splitlines()
+    for index, line in enumerate(lines):
+        match = BOLD_CHURCH_TITLE_PATTERN.fullmatch(line)
+        if match is None:
+            continue
+        title = _clean_header_text(match.group(1))
+        if "nhà thờ" in title.casefold():
+            lines[index] = f"#### {title}"
+    return "\n".join(lines)
 
 
 def validate_heading_pattern(
@@ -274,6 +287,7 @@ def extract_and_chunk_pdf(
 
     heading_pattern = get_profile().ingest.heading_pattern
     if heading_pattern is not None:
+        cleaned_markdown = _promote_bold_church_titles(cleaned_markdown)
         validate_heading_pattern(
             cleaned_markdown,
             source=file_path.name,
