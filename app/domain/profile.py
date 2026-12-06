@@ -29,6 +29,7 @@ class IngestConfig(BaseModel):
     chunk_size: int = 600
     chunk_overlap: int = 100
     header_levels: int = 3
+    heading_pattern: str | None = None
 
 
 class RetrievalConfig(BaseModel):

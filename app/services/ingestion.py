@@ -1,3 +1,4 @@
+import logging
 import re
 from collections import Counter
 from pathlib import Path
@@ -10,6 +11,8 @@ from langchain_text_splitters import (
 
 from app.core.exceptions import AppBaseException
 from app.domain.profile import get_profile
+
+logger = logging.getLogger(__name__)
 
 
 def _header_configuration() -> tuple[list[tuple[str, str]], list[str]]:
@@ -35,6 +38,43 @@ BLANK_LINES_PATTERN = re.compile(r"\n{3,}")
 LEADING_PUNCTUATION_PATTERN = re.compile(r"^[\.\,\;\:\s]+")
 TABLE_HEADER_CELL_PATTERN = re.compile(r"\*\*.+\*\*")
 TABLE_SEPARATOR_CELL_PATTERN = re.compile(r":?-{3,}:?")
+H4_HEADING_PATTERN = re.compile(r"^####[ \t]+(.+?)[ \t]*$", re.MULTILINE)
+
+
+class HeadingPatternMismatchError(ValueError):
+    """Raised when strict ingestion finds an h4 title outside the configured format."""
+
+
+def validate_heading_pattern(
+    markdown: str,
+    source: str,
+    heading_pattern: str,
+    strict: bool = False,
+) -> list[str]:
+    matcher = re.compile(heading_pattern)
+    mismatches = [
+        _clean_header_text(title)
+        for title in H4_HEADING_PATTERN.findall(markdown)
+        if not matcher.fullmatch(_clean_header_text(title))
+    ]
+    if not mismatches:
+        return []
+
+    if strict:
+        titles = ", ".join(repr(title) for title in mismatches)
+        raise HeadingPatternMismatchError(
+            f"h4 title(s) in {source} do not match ingest.heading_pattern "
+            f"{heading_pattern!r}: {titles}"
+        )
+
+    for title in mismatches:
+        logger.warning(
+            "h4 title in %s does not match ingest.heading_pattern %r: %r",
+            source,
+            heading_pattern,
+            title,
+        )
+    return mismatches
 
 
 def _table_cells(line: str) -> list[str]:
@@ -212,6 +252,7 @@ def extract_and_chunk_pdf(
     pdf_path: str | Path,
     chunk_size: int = 600,       # Kích thước tối đa mỗi đoạn văn bản (mặc định 600 ký tự)
     chunk_overlap: int = 100,    # Số ký tự chồng lấp giữa các chunk liền kề (mặc định 100)
+    strict: bool = False,
 ) -> list[dict]:
     """Đọc PDF thành Markdown liền mạch, làm sạch, băm 2 tầng và trả về danh sách chunk kèm metadata"""
 
@@ -230,6 +271,15 @@ def extract_and_chunk_pdf(
     cleaned_markdown = clean_markdown_text(markdown)
     if not cleaned_markdown:
         return []
+
+    heading_pattern = get_profile().ingest.heading_pattern
+    if heading_pattern is not None:
+        validate_heading_pattern(
+            cleaned_markdown,
+            source=file_path.name,
+            heading_pattern=heading_pattern,
+            strict=strict,
+        )
 
     # 4. BĂM HAI TẦNG + GẮN BREADCRUMB + METADATA
     return chunk_markdown(

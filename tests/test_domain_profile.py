@@ -76,6 +76,7 @@ def test_get_profile_reads_prompt_and_caches(profile_config):
     profile = profile_module.get_profile()
 
     assert profile.system_instruction == "System prompt"
+    assert profile.ingest.heading_pattern is None
     assert profile.channel_fields == []
     assert profile_module.get_profile() is profile
 
@@ -238,6 +239,7 @@ def test_liturgy_profile_loads_requested_configuration(monkeypatch):
         "chunk_size": 1500,
         "chunk_overlap": 100,
         "header_levels": 4,
+        "heading_pattern": r"^(?:\d+\.\d+\.\d+ Cụm .+|Nhà thờ .+)$",
     }
     assert profile.emergency.keywords == []
     assert profile.answer_schema == {}

@@ -1,3 +1,4 @@
+import logging
 from types import SimpleNamespace
 
 import pymupdf
@@ -9,6 +10,7 @@ from app.services.ingestion import (
     chunk_markdown,
     clean_markdown_text,
     extract_and_chunk_pdf,
+    validate_heading_pattern,
 )
 
 
@@ -92,6 +94,43 @@ def test_chunk_markdown_inherits_headers_and_builds_breadcrumb():
 
     last = chunks[-1]
     assert last["content"] == "Tiêu đề: Chương 1 > Mục A > Mục A.1\nNội dung: Nội dung ngắn."
+
+
+def test_heading_pattern_warns_for_malformed_liturgy_h4_and_strict_rejects(caplog):
+    markdown = "#### Vấp.1 Nhà thờ Hạnh Thông Tây"
+    pattern = r"^(?:\d+\.\d+\.\d+ Cụm .+|Nhà thờ .+)$"
+
+    with caplog.at_level(logging.WARNING, logger=ingestion.__name__):
+        mismatches = validate_heading_pattern(
+            markdown,
+            source="liturgy.pdf",
+            heading_pattern=pattern,
+        )
+
+    assert mismatches == ["Vấp.1 Nhà thờ Hạnh Thông Tây"]
+    assert "Vấp.1 Nhà thờ Hạnh Thông Tây" in caplog.text
+    assert any(record.levelno == logging.WARNING for record in caplog.records)
+    with pytest.raises(ingestion.HeadingPatternMismatchError, match="Vấp.1"):
+        validate_heading_pattern(
+            markdown,
+            source="liturgy.pdf",
+            heading_pattern=pattern,
+            strict=True,
+        )
+
+
+@pytest.mark.parametrize(
+    "heading",
+    ["Nhà thờ Hạnh Thông Tây", "3.10.1 Cụm Thủ Đức (Thủ Đức cũ)"],
+)
+def test_heading_pattern_accepts_standard_liturgy_h4(heading):
+    pattern = r"^(?:\d+\.\d+\.\d+ Cụm .+|Nhà thờ .+)$"
+
+    assert validate_heading_pattern(
+        f"#### {heading}",
+        source="liturgy.pdf",
+        heading_pattern=pattern,
+    ) == []
 
 
 @pytest.fixture
