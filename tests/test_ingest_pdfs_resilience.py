@@ -75,6 +75,28 @@ async def test_file_without_chunks_is_skipped(tmp_path, monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_explicit_pdf_dir_overrides_raw_pdf_dir(tmp_path, monkeypatch):
+    source_dir = tmp_path / "source"
+    source_dir.mkdir()
+    (source_dir / "selected.pdf").write_bytes(b"%PDF-1.4")
+    (tmp_path / "ignored.pdf").write_bytes(b"%PDF-1.4")
+    monkeypatch.setattr(ingest_pdfs, "RAW_PDF_DIR", tmp_path)
+    monkeypatch.setattr(ingest_pdfs, "init_vector_db", AsyncMock())
+    monkeypatch.setattr(ingest_pdfs, "close_db_pool", AsyncMock())
+    monkeypatch.setattr(ingest_pdfs, "extract_and_chunk_pdf", _fake_chunks)
+    monkeypatch.setattr(
+        ingest_pdfs,
+        "replace_document_source",
+        AsyncMock(return_value=(0, 1)),
+    )
+    monkeypatch.setattr(ingest_pdfs, "retrieve_contexts", AsyncMock(return_value=[]))
+
+    results = await ingest_pdfs.run_ingestion_pipeline(pdf_dir=source_dir)
+
+    assert [result.name for result in results] == ["selected.pdf"]
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("category", "expected_category"),
     [(None, "profile-category"), ("custom-category", "custom-category")],

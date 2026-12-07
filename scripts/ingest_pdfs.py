@@ -134,6 +134,7 @@ async def run_ingestion_pipeline(
     chunk_size: int | None = None,
     chunk_overlap: int | None = None,
     strict: bool = False,
+    pdf_dir: Path | None = None,
 ) -> list[FileIngestResult]:
     profile = get_profile() if RAW_PDF_DIR is None or default_category is None else None
     if default_category is None:
@@ -143,7 +144,7 @@ async def run_ingestion_pipeline(
         "ingest",
         IngestConfig(source_dir=str(RAW_PDF_DIR or "data/raw_pdfs")),
     )
-    source_dir = RAW_PDF_DIR or Path(ingest_config.source_dir)
+    source_dir = pdf_dir or RAW_PDF_DIR or Path(ingest_config.source_dir)
     chunk_size = ingest_config.chunk_size if chunk_size is None else chunk_size
     chunk_overlap = ingest_config.chunk_overlap if chunk_overlap is None else chunk_overlap
 
@@ -218,6 +219,12 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Nạp PDF vào PostgreSQL/pgvector.")
     parser.add_argument("--database", help="Tên database PostgreSQL cần nạp.")
     parser.add_argument("--category", help="Category gắn cho các PDF (mặc định lấy từ domain profile).")
+    parser.add_argument(
+        "--source-dir",
+        type=str,
+        default=None,
+        help="Thư mục chứa file PDF cần nạp (mặc định lấy từ profile.ingest.source_dir)",
+    )
     parser.add_argument("--chunk-size", type=int)
     parser.add_argument("--chunk-overlap", type=int)
     parser.add_argument(
@@ -226,7 +233,9 @@ if __name__ == "__main__":
         help="Dừng ngay nếu tiêu đề h4 không khớp ingest.heading_pattern.",
     )
     args = parser.parse_args()
-    ingest_config = get_profile().ingest
+    profile = get_profile()
+    pdf_dir = Path(args.source_dir or profile.ingest.source_dir or RAW_PDF_DIR)
+    ingest_config = profile.ingest
     chunk_size = (
         ingest_config.chunk_size if args.chunk_size is None else args.chunk_size
     )
@@ -251,6 +260,7 @@ if __name__ == "__main__":
                 chunk_size=chunk_size,
                 chunk_overlap=chunk_overlap,
                 strict=args.strict,
+                pdf_dir=pdf_dir,
             )
         )
     except HeadingPatternMismatchError as exc:

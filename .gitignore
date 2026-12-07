@@ -13,6 +13,7 @@ venv/
 *.pdf
 !data/raw_pdfs/liturgy/
 !data/raw_pdfs/liturgy/tra_cuu_phung_vu_tphcm.pdf
+!data/raw_pdfs/medical/Triệu-chứng-bệnh-ở-nhà-thuốc.pdf
 
 # IDE
 .vscode/

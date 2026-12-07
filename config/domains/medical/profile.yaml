@@ -6,7 +6,7 @@ default_category: tu_van_nha_thuoc     # -> category khi nạp tài liệu nếu
 prompt_file: prompts/system.md         # -> SYSTEM_INSTRUCTION
 
 ingest:
-  source_dir: data/raw_pdfs
+  source_dir: data/raw_pdfs/medical
   chunk_size: 600
   chunk_overlap: 100
   header_levels: 3

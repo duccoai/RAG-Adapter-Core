@@ -32,7 +32,7 @@ docker compose up -d --build
 cloudflared tunnel --url http://localhost:8000
 
 ## đăng kí link HTTPS mới
-python scripts/set_telegram_webhook.py https://recreational-words-enclosure-safe.trycloudflare.com/api/v1/telegram/webhook
+python scripts/set_telegram_webhook.py <LINK>/api/v1/telegram/webhook
 
 ## chữa cháy!! Chuyển sang dùng Pinggy (nhận link miễn phí)
 ssh -p 443 -R0:localhost:8000 a.pinggy.io
