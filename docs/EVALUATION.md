@@ -46,6 +46,11 @@ pattern mismatch was found. Evaluation used the profile threshold **0.64**,
 | Dev | 2026-12-06 17:42:37 | 40 | 100.0% | 1.0000 | 46.7% (7/15) | 100.0% (7/7) | 0.0% (0/8) | 100.0% / 1.0000 (4) | 0.0% (0/25) | 372.1 / 452.6 ms |
 | Test | 2026-12-06 17:44:33 | 20 | 93.3% | 0.9333 | 60.0% (3/5) | 100.0% (3/3) | 0.0% (0/2) | 75.0% / 0.7500 (4) | 0.0% (0/15) | 351.8 / 606.6 ms |
 
+These are historical retrieval-only measurements from before the policy-specific
+`listing`/`count` metrics; their overall Hit@3 includes examples now excluded
+from the primary ordinary-retrieval Hit@3 and should not be compared directly
+with newly generated reports.
+
 Reproduce from the repository root with the local PostgreSQL container and
 embedding quota available:
 
@@ -155,27 +160,54 @@ main index. The ingestion command rejects `--database` when it matches the
 database configured in `.env`. After choosing a chunk size on Dev, evaluate the
 selected configuration on Test once.
 
+### Answer-policy evaluation for liturgy
+
+The liturgy Dev and Test sets label policy-specific examples with
+`question_type: "listing"` and `question_type: "count"`. To evaluate the
+returned answers as well as retrieval, run:
+
+```powershell
+$env:DOMAIN_PROFILE = "liturgy"
+python scripts/evaluate.py --split dev --evaluate-answers
+python scripts/evaluate.py --split test --evaluate-answers
+```
+
+`--evaluate-answers` calls the full answer pipeline in addition to the retrieval
+evaluation, so it performs another retrieval and can incur LLM costs. The
+answer-policy table reports each group's sample count, listing answers
+containing the configured limit notice, count answers containing the configured
+count-refusal message, and count answers with no Arabic digits or Vietnamese
+number words. Without this flag the report still shows group sample counts,
+while answer-output rates are unavailable.
+
 ## Metrics
 
-- **Hit@3**: share of answerable questions with at least one top-three result
-  whose `metadata.headers` contains an `expected_sections` title.
-- **MRR**: mean reciprocal rank of the first matching section, over answerable
-  questions; a miss contributes zero.
+- **Hit@3**: share of ordinary retrieval questions (answerable rows not typed
+  `listing` or `count`) with at least one top-three result whose
+  `metadata.headers` contains an `expected_sections` title.
+- **MRR**: mean reciprocal rank of the first matching section over those same
+  ordinary retrieval questions; a miss contributes zero. Listing/count policy
+  groups are assessed by answer-output rates instead of primary Hit@3.
 - **Correct refusal rate**: out-of-scope questions returning no contexts divided
   by all out-of-scope questions.
-- **False refusal rate**: answerable questions returning no contexts divided by
-  all answerable questions.
+- **False refusal rate**: ordinary retrieval questions returning no contexts
+  divided by all ordinary retrieval questions.
 - **p50/p95 latency**: query embedding plus PostgreSQL retrieval duration for
-  all questions; when query rewrite is enabled, includes rewrite latency.
-  Excludes answer generation.
+  retrieval-evaluated questions; when query rewrite is enabled, includes
+  rewrite latency. With `--evaluate-answers`, includes the answer pipeline for
+  policy-specific questions as well.
 - **Out-of-scope subgroup refusal rates**: reported separately for
   `outside_domain` and `missing_church`, using each group's no-context ratio.
-- **Aggregation subgroup Hit@3/MRR**: uses the same relevance rule as overall
-  metrics (any expected section matched in the top three); it does not measure
-  completeness across every expected section.
+- **Listing notice rate** (with `--evaluate-answers`): listing answers
+  containing the profile's configured limit notice divided by listing samples.
+- **Count refusal rate** (with `--evaluate-answers`): count answers containing
+  the profile's configured refusal message divided by count samples.
+- **Count no-number rate** (with `--evaluate-answers`): count answers without
+  Arabic digits or Vietnamese number words divided by count samples.
 
-Refusal metrics measure the retrieval stage's empty/non-empty context outcome,
-not whether the generated LLM answer actually refused.
+Correct-refusal metrics measure the retrieval stage's empty/non-empty context
+outcome. The count refusal rate separately checks the generated answer against
+the configured refusal message.
 
 ## Run-results ledger
 

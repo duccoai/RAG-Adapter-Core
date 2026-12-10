@@ -23,14 +23,15 @@ python scripts/evaluate.py --split test --threshold 0.5
 ```
 
 The script defaults to the hold-out `test` split and calls
-`retrieve_contexts` with `top_k=3`. Hit@3 and MRR are calculated over
-answerable questions, with a retrieved chunk relevant when one of its `headers`
-matches an `expected_sections` title. Correct-refusal rate is the share of
-out-of-scope questions returning no contexts; false-refusal rate is the share
-of answerable questions returning no contexts. Latency covers query embedding
-and PostgreSQL retrieval, not LLM answer generation. `--threshold` accepts
-cosine-similarity values from -1 to 1 and defaults to the production threshold
-of 0.5.
+`retrieve_contexts` with `top_k=3`. Hit@3 and MRR are calculated only for
+ordinary retrieval questions; liturgy rows typed `listing` and `count` are
+evaluated separately for answer behavior. Their sample counts always appear in
+the report. To measure answer outputs too, pass `--evaluate-answers`; the report
+then includes listing limit-notice rate, count-refusal rate, and count answers
+without numbers. This mode runs the answer pipeline in addition to retrieval,
+so it adds retrieval and LLM work and includes answer generation in latency.
+`--threshold` accepts cosine-similarity values from -1 to 1 and defaults to the
+active profile's threshold.
 
 For chunk-size experiments, create a separate local PostgreSQL database first,
 then select it explicitly for both ingestion and evaluation:

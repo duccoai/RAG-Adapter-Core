@@ -3,6 +3,7 @@ import asyncio
 import json
 import math
 import os
+import re
 import subprocess
 import sys
 import time
@@ -17,6 +18,13 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 TOP_K = 3
 RetrieveFunction = Callable[..., Awaitable[list[dict[str, Any]]]]
 RewriteFunction = Callable[[str, list[dict[str, str]]], Awaitable[str]]
+AnswerFunction = Callable[[str, list[dict[str, str]] | None], Awaitable[str]]
+_POLICY_QUESTION_TYPES = {"listing", "count"}
+_NUMBER_TOKEN_PATTERN = re.compile(
+    r"\d|(?<!\w)(?:một|hai|ba|bốn|tư|năm|sáu|bảy|tám|chín|"
+    r"mười|mươi|trăm|nghìn|ngàn|triệu|tỷ)(?!\w)",
+    flags=re.IGNORECASE,
+)
 
 
 def load_dataset(path: Path) -> list[dict[str, Any]]:
@@ -36,6 +44,13 @@ def load_dataset(path: Path) -> list[dict[str, Any]]:
                 raise ValueError(f"{path}:{line_number}: thiếu câu hỏi hợp lệ.")
             if not isinstance(row.get("answerable"), bool):
                 raise ValueError(f"{path}:{line_number}: 'answerable' phải là boolean.")
+            if "question_type" in row and (
+                not isinstance(row["question_type"], str)
+                or not row["question_type"].strip()
+            ):
+                raise ValueError(
+                    f"{path}:{line_number}: 'question_type' phải là chuỗi không rỗng."
+                )
             if "history" in row:
                 history = row["history"]
                 if (
@@ -106,6 +121,7 @@ async def evaluate_questions(
     retrieve: RetrieveFunction,
     threshold: float,
     rewrite_query_fn: RewriteFunction | None = None,
+    answer_question_fn: AnswerFunction | None = None,
 ) -> list[dict[str, Any]]:
     results: list[dict[str, Any]] = []
     for row in rows:
@@ -114,10 +130,19 @@ async def evaluate_questions(
         history = row.get("history")
         if rewrite_query_fn is not None and history:
             query = await rewrite_query_fn(query, history)
-        matches = await retrieve(
-            query=query,
-            top_k=TOP_K,
-            similarity_threshold=threshold,
+        matches = (
+            []
+            if row.get("question_type") in _POLICY_QUESTION_TYPES
+            else await retrieve(
+                query=query,
+                top_k=TOP_K,
+                similarity_threshold=threshold,
+            )
+        )
+        generated_answer = (
+            await answer_question_fn(row["question"], history)
+            if answer_question_fn is not None
+            else None
         )
         latency_ms = (time.perf_counter() - started) * 1000
         relevant_ranks = [
@@ -133,6 +158,7 @@ async def evaluate_questions(
                 "latency_ms": latency_ms,
                 "question_type": row.get("question_type"),
                 "out_of_scope_reason": row.get("out_of_scope_reason"),
+                "generated_answer": generated_answer,
             }
         )
     return results
@@ -151,32 +177,57 @@ def _percentile(values: Sequence[float], percentile: float) -> float:
     return ordered[lower] + (ordered[upper] - ordered[lower]) * fraction
 
 
-def summarize_results(results: Sequence[dict[str, Any]]) -> dict[str, float | int]:
+def summarize_results(
+    results: Sequence[dict[str, Any]],
+) -> dict[str, float | int | None]:
     if not results:
         raise ValueError("Không có kết quả để tổng hợp.")
 
     answerable = [result for result in results if result["answerable"]]
     out_of_scope = [result for result in results if not result["answerable"]]
-    hits = [result for result in answerable if result["first_relevant_rank"] is not None]
+    retrieval_answerable = [
+        result
+        for result in answerable
+        if result.get("question_type") not in _POLICY_QUESTION_TYPES
+    ]
+    hits = [
+        result
+        for result in retrieval_answerable
+        if result["first_relevant_rank"] is not None
+    ]
     reciprocal_ranks = [
         1 / result["first_relevant_rank"]
         if result["first_relevant_rank"] is not None
         else 0.0
-        for result in answerable
+        for result in retrieval_answerable
     ]
     correct_refusals = sum(not result["has_context"] for result in out_of_scope)
-    false_refusals = sum(not result["has_context"] for result in answerable)
-    latencies = [result["latency_ms"] for result in results]
+    false_refusals = sum(not result["has_context"] for result in retrieval_answerable)
+    latencies = [
+        result["latency_ms"]
+        for result in results
+        if result.get("question_type") not in _POLICY_QUESTION_TYPES
+        or result.get("generated_answer") is not None
+    ]
 
     return {
         "question_count": len(results),
         "answerable_count": len(answerable),
         "out_of_scope_count": len(out_of_scope),
-        "hit_at_3": len(hits) / len(answerable),
-        "mrr": sum(reciprocal_ranks) / len(answerable),
+        "retrieval_answerable_count": len(retrieval_answerable),
+        "hit_at_3": len(hits) / len(retrieval_answerable) if retrieval_answerable else None,
+        "mrr": (
+            sum(reciprocal_ranks) / len(retrieval_answerable)
+            if retrieval_answerable
+            else None
+        ),
         "correct_refusal_rate": correct_refusals / len(out_of_scope),
         "correct_refusals": correct_refusals,
-        "false_refusal_rate": false_refusals / len(answerable),
+        "false_refusal_rate": (
+            false_refusals / len(retrieval_answerable)
+            if retrieval_answerable
+            else None
+        ),
         "false_refusals": false_refusals,
         "p50_ms": _percentile(latencies, 0.50),
         "p95_ms": _percentile(latencies, 0.95),
@@ -209,7 +260,9 @@ def _print_group_report(results: Sequence[dict[str, Any]]) -> None:
     aggregation = [
         result
         for result in results
-        if result["answerable"] and result["question_type"] == "aggregation"
+        if result["answerable"]
+        and result["question_type"] == "aggregation"
+        and result.get("question_type") not in _POLICY_QUESTION_TYPES
     ]
     if aggregation:
         hits = [
@@ -261,7 +314,7 @@ def _git_commit() -> str:
 
 
 def _print_report(
-    summary: dict[str, float | int],
+    summary: dict[str, float | int | None],
     *,
     results: Sequence[dict[str, Any]] = (),
     domain_profile: str,
@@ -272,8 +325,10 @@ def _print_report(
     commit: str,
     run_at: datetime,
     query_rewrite_enabled: bool = False,
+    listing_notice: str | None = None,
+    count_refusal_message: str | None = None,
 ) -> None:
-    answerable_count = int(summary["answerable_count"])
+    retrieval_answerable_count = int(summary["retrieval_answerable_count"])
     out_of_scope_count = int(summary["out_of_scope_count"])
     rows = [
         ("Ngày chạy", run_at.astimezone().isoformat(timespec="seconds")),
@@ -284,20 +339,32 @@ def _print_report(
         ("Query rewrite", "bật" if query_rewrite_enabled else "tắt"),
         ("Ngưỡng similarity", f"{threshold:.3f}"),
         ("Số câu hỏi", str(summary["question_count"])),
+        ("Số câu truy xuất thường", str(retrieval_answerable_count)),
         (
-            "Hit@3 (câu trả lời được)",
-            f"{float(summary['hit_at_3']):.1%}",
+            "Hit@3 (truy xuất thường)",
+            (
+                f"{float(summary['hit_at_3']):.1%}"
+                if summary["hit_at_3"] is not None
+                else "—"
+            ),
         ),
-        ("MRR (câu trả lời được)", f"{float(summary['mrr']):.4f}"),
+        (
+            "MRR (truy xuất thường)",
+            f"{float(summary['mrr']):.4f}" if summary["mrr"] is not None else "—",
+        ),
         (
             "Từ chối đúng (trên ngoài phạm vi)",
             f"{float(summary['correct_refusal_rate']):.1%} "
             f"({summary['correct_refusals']}/{out_of_scope_count})",
         ),
         (
-            "Từ chối nhầm (trên câu trả lời được)",
-            f"{float(summary['false_refusal_rate']):.1%} "
-            f"({summary['false_refusals']}/{answerable_count})",
+            "Từ chối nhầm (truy xuất thường)",
+            (
+                f"{float(summary['false_refusal_rate']):.1%} "
+                f"({summary['false_refusals']}/{retrieval_answerable_count})"
+                if summary["false_refusal_rate"] is not None
+                else "—"
+            ),
         ),
         ("Độ trễ p50", f"{float(summary['p50_ms']):.1f} ms"),
         ("Độ trễ p95", f"{float(summary['p95_ms']):.1f} ms"),
@@ -312,6 +379,95 @@ def _print_report(
         print(f"| {label:<{label_width}} | {value:<{value_width}} |")
     print(border)
     _print_group_report(results)
+    _print_answer_policy_report(
+        results,
+        listing_notice=listing_notice,
+        count_refusal_message=count_refusal_message,
+    )
+
+
+def _contains_number(answer: str) -> bool:
+    return _NUMBER_TOKEN_PATTERN.search(answer) is not None
+
+
+def _format_rate(successes: int, total: int) -> str:
+    return f"{successes / total:.1%} ({successes}/{total})" if total else "—"
+
+
+def _print_answer_policy_report(
+    results: Sequence[dict[str, Any]],
+    *,
+    listing_notice: str | None,
+    count_refusal_message: str | None,
+) -> None:
+    rows = []
+    for question_type, label in (("listing", "Liệt kê"), ("count", "Đếm")):
+        group = [
+            result
+            for result in results
+            if result.get("question_type") == question_type
+        ]
+        if not group:
+            continue
+        answers = [
+            result["generated_answer"]
+            for result in group
+            if isinstance(result.get("generated_answer"), str)
+        ]
+        if question_type == "listing":
+            notice_rate = (
+                _format_rate(
+                    sum(listing_notice in answer for answer in answers),
+                    len(answers),
+                )
+                if listing_notice and answers
+                else "—"
+            )
+            refusal_rate = "—"
+            no_number_rate = "—"
+        else:
+            notice_rate = "—"
+            refusal_rate = (
+                _format_rate(
+                    sum(count_refusal_message in answer for answer in answers),
+                    len(answers),
+                )
+                if count_refusal_message and answers
+                else "—"
+            )
+            no_number_rate = (
+                _format_rate(
+                    sum(not _contains_number(answer) for answer in answers),
+                    len(answers),
+                )
+                if answers
+                else "—"
+            )
+        rows.append(
+            (label, str(len(group)), notice_rate, refusal_rate, no_number_rate)
+        )
+
+    if not rows:
+        return
+    labels = (
+        "Nhóm câu hỏi",
+        "Số mẫu",
+        "Có thông báo giới hạn",
+        "Từ chối đếm",
+        "Không có con số",
+    )
+    widths = [
+        max(len(labels[index]), *(len(row[index]) for row in rows))
+        for index in range(len(labels))
+    ]
+    border = "+-" + "-+-".join("-" * width for width in widths) + "-+"
+    print("\nĐánh giá đầu ra câu trả lời:")
+    print(border)
+    print("| " + " | ".join(label.ljust(widths[i]) for i, label in enumerate(labels)) + " |")
+    print(border)
+    for row in rows:
+        print("| " + " | ".join(value.ljust(widths[i]) for i, value in enumerate(row)) + " |")
+    print(border)
 
 
 def configure_local_database(database: str | None) -> None:
@@ -333,12 +489,26 @@ async def _run_local_evaluation(
     rows: Sequence[dict[str, Any]],
     threshold: float,
     database: str | None,
+    evaluate_answers: bool = False,
 ) -> tuple[list[dict[str, Any]], str, str]:
     configure_local_database(database)
 
     from app.core.config import settings
     from app.db.pgvector_store import close_db_pool
-    from app.services.rag_engine import retrieve_contexts, rewrite_query
+    from app.services.rag_engine import answer_query, retrieve_contexts, rewrite_query
+    from app.channels.formatting import result_to_text
+
+    async def answer_question(
+        query: str,
+        history: list[dict[str, str]] | None,
+    ) -> str:
+        return result_to_text(
+            await answer_query(
+                query,
+                similarity_threshold=threshold,
+                history=history,
+            )
+        )
 
     try:
         results = await evaluate_questions(
@@ -348,6 +518,7 @@ async def _run_local_evaluation(
             rewrite_query_fn=(
                 rewrite_query if settings.QUERY_REWRITE_ENABLED else None
             ),
+            answer_question_fn=answer_question if evaluate_answers else None,
         )
     finally:
         await close_db_pool()
@@ -387,6 +558,14 @@ def main() -> None:
         "--database",
         help="Tên PostgreSQL database trên localhost (mặc định lấy từ cấu hình .env).",
     )
+    parser.add_argument(
+        "--evaluate-answers",
+        action="store_true",
+        help=(
+            "Ngoài truy xuất, gọi pipeline trả lời để đo thông báo liệt kê và "
+            "từ chối/không đưa số đếm; sẽ tốn thêm lượt truy xuất và gọi LLM."
+        ),
+    )
     args = parser.parse_args()
     if args.threshold is not None and (
         not math.isfinite(args.threshold) or not -1 <= args.threshold <= 1
@@ -396,17 +575,26 @@ def main() -> None:
     if str(PROJECT_ROOT) not in sys.path:
         sys.path.insert(0, str(PROJECT_ROOT))
     from app.core.config import settings
+    from app.domain.profile import get_profile
     from app.services.rag_engine import resolve_similarity_threshold
 
     if args.query_rewrite is not None:
         settings.QUERY_REWRITE_ENABLED = args.query_rewrite == "on"
     threshold = resolve_similarity_threshold(args.threshold)
     domain_profile = settings.DOMAIN_PROFILE
+    profile = get_profile()
     dataset_path = _dataset_path(args.split, domain_profile)
     dataset = load_dataset(dataset_path)
-    results, embedding_model, database = asyncio.run(
-        _run_local_evaluation(dataset, threshold, args.database)
-    )
+    if args.evaluate_answers:
+        run = _run_local_evaluation(
+            dataset,
+            threshold,
+            args.database,
+            evaluate_answers=True,
+        )
+    else:
+        run = _run_local_evaluation(dataset, threshold, args.database)
+    results, embedding_model, database = asyncio.run(run)
     _print_report(
         summarize_results(results),
         results=results,
@@ -418,6 +606,14 @@ def main() -> None:
         commit=_git_commit(),
         run_at=datetime.now().astimezone(),
         query_rewrite_enabled=settings.QUERY_REWRITE_ENABLED,
+        listing_notice=(
+            profile.scope_limits.listing_notice if profile.scope_limits else None
+        ),
+        count_refusal_message=(
+            profile.scope_limits.count_refusal_message
+            if profile.scope_limits
+            else None
+        ),
     )
 
 

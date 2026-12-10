@@ -38,10 +38,15 @@ def test_scope_question_matching_is_case_insensitive_and_count_has_priority(
     assert rag_engine.classify_scope_question("DANH SÁCH nhà thờ") == "listing"
 
 
-def test_scope_question_matching_respects_phrase_boundaries(liturgy_profile):
-    assert rag_engine.classify_scope_question(
-        "Tôi đang ghi từ liệt kêx vào tài liệu."
-    ) is None
+@pytest.mark.parametrize(
+    "query",
+    [
+        "Tôi đang ghi xliệt kêy vào tài liệu.",
+        "Tôi đang ghi xbao nhiêuy vào tài liệu.",
+    ],
+)
+def test_scope_question_matching_respects_phrase_boundaries(liturgy_profile, query):
+    assert rag_engine.classify_scope_question(query) is None
 
 
 def test_scope_question_matching_is_disabled_without_profile_configuration(
@@ -54,6 +59,28 @@ def test_scope_question_matching_is_disabled_without_profile_configuration(
     )
 
     assert rag_engine.classify_scope_question("Liệt kê các nhà thờ") is None
+
+
+def test_unconfigured_scope_limits_leave_normal_answer_flow_enabled(
+    liturgy_profile, monkeypatch
+):
+    profile_without_limits = liturgy_profile.model_copy(
+        update={"scope_limits": None}
+    )
+    monkeypatch.setattr(
+        rag_engine,
+        "get_profile",
+        lambda: profile_without_limits,
+    )
+    retrieve = AsyncMock(return_value=[])
+    monkeypatch.setattr(rag_engine, "retrieve_contexts", retrieve)
+
+    result = asyncio.run(rag_engine.answer_query("Liệt kê các nhà thờ"))
+
+    retrieve.assert_awaited_once()
+    assert retrieve.await_args.kwargs["top_k"] == 3
+    assert result.answer == profile_without_limits.messages.no_context
+    assert result.notices == []
 
 
 def test_count_question_returns_fixed_refusal_without_retrieval_or_llm(
@@ -69,6 +96,8 @@ def test_count_question_returns_fixed_refusal_without_retrieval_or_llm(
 
     assert result.answer == liturgy_profile.scope_limits.count_refusal_message
     assert result.sources == []
+    assert result.notices == []
+    assert result.answer.count(liturgy_profile.scope_limits.count_refusal_message) == 1
     assert not any(character.isdigit() for character in result.answer)
     retrieve.assert_not_awaited()
     generate.assert_not_awaited()
@@ -104,8 +133,9 @@ def test_listing_uses_profile_top_k_and_one_fixed_notice(liturgy_profile):
 
     assert retrieve.await_args.kwargs["top_k"] == liturgy_profile.scope_limits.list_top_k
     assert generate.await_count == 1
-    assert notice not in result.answer
+    assert result.answer.count(notice) == 0
     assert result.notices == [notice]
+    assert result.notices.count(notice) == 1
 
 
 def test_count_questions_bypass_cache_and_cache_writes(liturgy_profile, monkeypatch):

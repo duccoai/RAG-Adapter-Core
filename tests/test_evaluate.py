@@ -2,9 +2,11 @@ import asyncio
 from datetime import datetime, timezone
 
 from scripts.evaluate import (
+    _contains_number,
     _dataset_path,
     _matches_expected_section,
     _percentile,
+    _print_answer_policy_report,
     _print_report,
     evaluate_questions,
     summarize_results,
@@ -89,6 +91,111 @@ def test_evaluation_metrics_and_refusal_rates():
     assert summary["p95_ms"] >= summary["p50_ms"]
 
 
+def test_policy_question_types_use_answer_metrics_not_primary_hit_at_3():
+    summary = summarize_results(
+        [
+            {
+                "answerable": True,
+                "has_context": True,
+                "first_relevant_rank": 1,
+                "latency_ms": 1.0,
+                "question_type": "direct",
+            },
+            {
+                "answerable": True,
+                "has_context": False,
+                "first_relevant_rank": None,
+                "latency_ms": 2.0,
+                "question_type": "listing",
+            },
+            {
+                "answerable": True,
+                "has_context": True,
+                "first_relevant_rank": 1,
+                "latency_ms": 3.0,
+                "question_type": "count",
+            },
+            {
+                "answerable": False,
+                "has_context": False,
+                "first_relevant_rank": None,
+                "latency_ms": 4.0,
+            },
+        ]
+    )
+
+    assert summary["retrieval_answerable_count"] == 1
+    assert summary["hit_at_3"] == 1.0
+    assert summary["mrr"] == 1.0
+    assert summary["false_refusals"] == 0
+    assert summary["false_refusal_rate"] == 0.0
+
+
+def test_answer_output_rates_report_counts_notice_refusals_and_numbers(capsys):
+    results = [
+        {"question_type": "listing", "generated_answer": "Danh sách. Lưu ý giới hạn."},
+        {"question_type": "listing", "generated_answer": "Danh sách."},
+        {"question_type": "count", "generated_answer": "Mình không thể đếm."},
+        {"question_type": "count", "generated_answer": "Có 3 nhà thờ."},
+    ]
+
+    _print_answer_policy_report(
+        results,
+        listing_notice="Lưu ý giới hạn.",
+        count_refusal_message="Mình không thể đếm.",
+    )
+    output = capsys.readouterr().out
+
+    assert "Liệt kê" in output and "2" in output
+    assert "Đếm" in output
+    assert output.count("50.0% (1/2)") == 3
+    assert not _contains_number("Mình không thể đếm.")
+    assert _contains_number("Có ba nhà thờ.")
+
+
+def test_evaluate_collects_answers_without_primary_retrieval_for_policy_groups():
+    rows = [
+        {
+            "question": "Liệt kê nhà thờ",
+            "answerable": True,
+            "expected_sections": ["Mục A"],
+            "question_type": "listing",
+        },
+        {
+            "question": "Có bao nhiêu nhà thờ?",
+            "answerable": True,
+            "expected_sections": ["Mục A"],
+            "question_type": "count",
+        },
+    ]
+    calls = []
+    retrieval_calls = []
+
+    async def fake_retrieve(*, query, top_k, similarity_threshold):
+        retrieval_calls.append(query)
+        return []
+
+    async def fake_answer(query, history):
+        calls.append((query, history))
+        return "Kết quả. Lưu ý giới hạn." if "Liệt kê" in query else "Không thể đếm."
+
+    results = asyncio.run(
+        evaluate_questions(
+            rows,
+            fake_retrieve,
+            threshold=0.5,
+            answer_question_fn=fake_answer,
+        )
+    )
+
+    assert calls == [(row["question"], None) for row in rows]
+    assert retrieval_calls == []
+    assert [result["generated_answer"] for result in results] == [
+        "Kết quả. Lưu ý giới hạn.",
+        "Không thể đếm.",
+    ]
+
+
 def test_evaluate_rewrites_follow_up_query_when_rewriter_is_supplied():
     rows = [
         {
@@ -131,6 +238,16 @@ def test_multiturn_dataset_has_histories_and_expected_sections():
     assert rows
     assert all(row["history"] for row in rows)
     assert all("expected_sections" in row for row in rows)
+
+
+def test_liturgy_dev_and_test_have_listing_and_count_question_types():
+    from scripts.evaluate import load_dataset
+
+    for split in ("dev", "test"):
+        rows = load_dataset(_dataset_path(split, "liturgy"))
+        question_types = {row.get("question_type") for row in rows}
+
+        assert {"listing", "count"} <= question_types
 
 
 def test_group_report_separates_out_of_scope_reasons_and_aggregation(capsys):
@@ -205,6 +322,7 @@ def test_report_includes_run_metadata_and_threshold(capsys):
         "question_count": 1,
         "answerable_count": 1,
         "out_of_scope_count": 0,
+        "retrieval_answerable_count": 1,
         "hit_at_3": 1.0,
         "mrr": 1.0,
         "correct_refusal_rate": 0.0,
@@ -217,6 +335,22 @@ def test_report_includes_run_metadata_and_threshold(capsys):
 
     _print_report(
         summary,
+        results=[
+            {
+                "answerable": True,
+                "has_context": True,
+                "first_relevant_rank": 1,
+                "question_type": "listing",
+                "generated_answer": "Danh sách. Lưu ý giới hạn.",
+            },
+            {
+                "answerable": True,
+                "has_context": False,
+                "first_relevant_rank": None,
+                "question_type": "count",
+                "generated_answer": "Không thể đếm.",
+            },
+        ],
         domain_profile="medical",
         split="test",
         database="medical_eval",
@@ -224,6 +358,8 @@ def test_report_includes_run_metadata_and_threshold(capsys):
         embedding_model="embedding-model",
         commit="abc1234",
         run_at=datetime(2026, 12, 1, tzinfo=timezone.utc),
+        listing_notice="Lưu ý giới hạn.",
+        count_refusal_message="Không thể đếm.",
     )
     output = capsys.readouterr().out
 
@@ -234,3 +370,5 @@ def test_report_includes_run_metadata_and_threshold(capsys):
     assert "eval/medical/test.jsonl" in output
     assert "0.420" in output
     assert "Độ trễ p95" in output
+    assert "Đánh giá đầu ra câu trả lời" in output
+    assert "100.0% (1/1)" in output
