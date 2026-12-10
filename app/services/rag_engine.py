@@ -4,6 +4,7 @@ import asyncio
 import re
 import time
 import unicodedata
+from typing import Literal
 
 import httpx
 import httpx2
@@ -34,6 +35,7 @@ from app.db.pgvector_store import (
 from app.services.embedding import embed_documents, embed_queries
 
 logger = logging.getLogger(__name__)
+ScopeQuestionType = Literal["listing", "count"]
 
 # Cho phép đủ thời gian sinh JSON; vẫn giới hạn từng model trước khi fallback.
 LLM_TIMEOUT_MS = int(settings.GEMINI_REQUEST_TIMEOUT * 1000)
@@ -68,6 +70,45 @@ def check_input_guardrail(query: str) -> AnswerBase | None:
             urgency_flag=True,
         )
     return None
+
+
+def classify_scope_question(query: str) -> ScopeQuestionType | None:
+    """Classify scope-limited questions using phrases configured in the active profile."""
+    scope_limits = get_profile().scope_limits
+    if scope_limits is None:
+        return None
+
+    def matches(patterns: list[str]) -> bool:
+        return any(
+            re.search(
+                rf"(?<!\w){re.escape(pattern.strip())}(?!\w)",
+                query,
+                flags=re.IGNORECASE,
+            )
+            is not None
+            for pattern in patterns
+        )
+
+    if matches(scope_limits.count_patterns):
+        return "count"
+    if matches(scope_limits.listing_patterns):
+        return "listing"
+    return None
+
+
+def _attach_listing_notice(
+    result: AnswerBase,
+    *,
+    notice: str,
+    no_context_message: str,
+    min_answer_chars: int,
+) -> AnswerBase:
+    if notice in result.answer:
+        result.answer = result.answer.replace(notice, "").strip()
+    if len(result.answer) < min_answer_chars:
+        result.answer = no_context_message
+    result.notices = [notice]
+    return result
 
 
 # Gọi một model Gemini cụ thể và parse kết quả về AnswerBase.
@@ -361,7 +402,7 @@ async def generate_answer(
                         ordered_sources.append(citation)
                 verified_sources = ordered_sources
             return result.model_copy(
-                update={"sources": verified_sources}
+                update={"sources": verified_sources, "notices": []}
             )
 
         except NonRetryableError:
@@ -562,6 +603,24 @@ async def answer_query(
     if emergency_response:
         return emergency_response
 
+    profile = get_profile()
+    scope_question_type = classify_scope_question(query)
+    if scope_question_type == "count":
+        scope_limits = profile.scope_limits
+        if scope_limits is None:
+            raise RuntimeError("Scope limit configuration disappeared during request")
+        return get_answer_model()(
+            answer=scope_limits.count_refusal_message,
+            sources=[],
+            urgency_flag=False,
+            notices=[],
+        )
+    if scope_question_type == "listing":
+        scope_limits = profile.scope_limits
+        if scope_limits is None:
+            raise RuntimeError("Scope limit configuration disappeared during request")
+        top_k = scope_limits.list_top_k
+
     deadline = time.monotonic() + settings.ANSWER_TOTAL_TIMEOUT
 
     original_query = query
@@ -587,15 +646,26 @@ async def answer_query(
 
     # Bước 3: Nếu không có chunk nào đạt ngưỡng tương đồng thì từ chối lịch sự, không gọi LLM đoán mò
     if not matches:
-        return get_answer_model()(
+        result = get_answer_model()(
             answer=get_profile().messages.no_context,
             sources=[],
             urgency_flag=False,
         )
+        if scope_question_type == "listing":
+            scope_limits = profile.scope_limits
+            if scope_limits is None:
+                raise RuntimeError("Scope limit configuration disappeared during request")
+            return _attach_listing_notice(
+                result,
+                notice=scope_limits.listing_notice,
+                no_context_message=profile.messages.no_context,
+                min_answer_chars=profile.messages.min_answer_chars,
+            )
+        return result
 
     # Bước 4: Chuẩn hóa context kèm thông tin nguồn rồi gọi hàm sinh câu trả lời có cấu trúc
     formatted_contexts = _format_retrieved_contexts(matches)
-    return await generate_answer(
+    result = await generate_answer(
         query=original_query,
         retrieved_contexts=formatted_contexts,
         source_index=_build_source_index(matches),
@@ -603,3 +673,15 @@ async def answer_query(
         history=history,
         matches=matches,
     )
+    result.notices = []
+    if scope_question_type == "listing":
+        scope_limits = profile.scope_limits
+        if scope_limits is None:
+            raise RuntimeError("Scope limit configuration disappeared during request")
+        return _attach_listing_notice(
+            result,
+            notice=scope_limits.listing_notice,
+            no_context_message=profile.messages.no_context,
+            min_answer_chars=profile.messages.min_answer_chars,
+        )
+    return result

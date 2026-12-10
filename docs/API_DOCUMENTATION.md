@@ -77,6 +77,7 @@ Gửi API key trong header `X-API-Key`. `user_id` được dùng làm khóa lị
 |---|---|---|---|
 | `reply` | `string` | Bắt buộc | `MedicalResponseSchema.answer` |
 | `sources` | `list[string]` | `[]` | `MedicalResponseSchema.sources` |
+| `notices` | `list[string]` | `[]`, trường rỗng được lược bỏ | Thông báo cố định từ cấu hình profile |
 | `disclaimer` | `string` | Câu cảnh báo y khoa chuẩn | `MedicalResponseSchema.disclaimer` |
 | `recommended_dosage` | `string \| null` | `null` | `MedicalResponseSchema.recommended_dosage` |
 | `urgency_flag` | `boolean` | `false` | `MedicalResponseSchema.urgency_flag` |

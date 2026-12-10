@@ -8,7 +8,11 @@ from app.domain.schema_factory import get_answer_model
 from app.schemas import answer as answer_schema
 from app.schemas.answer import AnswerBase
 from app.services.chat_memory import append_turn, load_history
-from app.services.rag_engine import answer_query, check_input_guardrail
+from app.services.rag_engine import (
+    answer_query,
+    check_input_guardrail,
+    classify_scope_question,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -51,10 +55,17 @@ async def answer_with_memory(
     if emergency:
         return emergency
 
+    scope_question_type = classify_scope_question(message)
+    if scope_question_type == "listing":
+        scope_limits = get_profile().scope_limits
+        if scope_limits is None:
+            raise RuntimeError("Scope limit configuration disappeared during request")
+        top_k = scope_limits.list_top_k
+
     history = await load_history(user_id)
     cache_key = _cache_key(message, category, top_k)
 
-    if not history:
+    if not history and scope_question_type != "count":
         cached = await _get_cached(cache_key)
         if cached is not None:
             return cached
@@ -67,7 +78,11 @@ async def answer_with_memory(
         history=history,
     )
 
-    if not history and not result.urgency_flag:
+    if (
+        not history
+        and not result.urgency_flag
+        and scope_question_type != "count"
+    ):
         await _set_cached(cache_key, result)
     if persist_history:
         await append_turn(user_id, question=message, answer=result.answer)

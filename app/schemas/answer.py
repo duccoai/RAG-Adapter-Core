@@ -2,13 +2,14 @@ from pydantic import BaseModel, Field, field_validator
 
 from app.domain.profile import get_profile
 
-ANSWER_SCHEMA_VERSION = "v2"
+ANSWER_SCHEMA_VERSION = "v3"
 
 
 class AnswerBase(BaseModel):
     answer: str
     sources: list[str] = Field(default_factory=list)
     urgency_flag: bool = False
+    notices: list[str] = Field(default_factory=list)
 
     @field_validator("answer")
     @classmethod

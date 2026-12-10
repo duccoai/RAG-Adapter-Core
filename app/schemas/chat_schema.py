@@ -13,6 +13,7 @@ class ChatResponseBase(BaseModel):
     sources: list[str] = Field(
         default_factory=list, description="Danh sách nguồn được trích dẫn"
     )
+    notices: list[str] = Field(default_factory=list, exclude_if=lambda value: not value)
     disclaimer: str = Field(
         default="", description="Thông báo hoặc lưu ý do profile hiện tại cung cấp"
     )

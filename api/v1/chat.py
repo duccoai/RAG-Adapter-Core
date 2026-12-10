@@ -44,6 +44,7 @@ async def chat_with_bot(payload: ChatRequest):
     return ChatResponse(
         reply=ai_result.answer,
         sources=ai_result.sources,
+        notices=getattr(ai_result, "notices", []),
         disclaimer=get_disclaimer(),
         urgency_flag=ai_result.urgency_flag,
         is_mock=False,

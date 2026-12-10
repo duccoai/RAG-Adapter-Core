@@ -155,6 +155,35 @@ def test_chat_without_dosage_uses_profile_disclaimer(
     assert "recommended_dosage" not in response.json()
 
 
+def test_chat_response_exposes_server_notices(configure_chat_profile, monkeypatch):
+    domain_root = Path(__file__).resolve().parents[1] / "config" / "domains"
+    configure_chat_profile("medical", domain_root)
+    monkeypatch.setattr(settings, "CHAT_API_KEY", SecretStr(API_KEY))
+    monkeypatch.setattr(
+        chat_api,
+        "answer_with_memory",
+        AsyncMock(
+            return_value=SimpleNamespace(
+                answer="Answer",
+                sources=[],
+                notices=["Fixed notice"],
+                urgency_flag=False,
+            )
+        ),
+    )
+    monkeypatch.setattr(chat_api, "save_chat_turn", AsyncMock())
+
+    with _create_client() as test_client:
+        response = test_client.post(
+            CHAT_URL,
+            headers={"X-API-Key": API_KEY},
+            json={"user_id": "user-1", "message": "question"},
+        )
+
+    assert response.status_code == 200
+    assert response.json()["notices"] == ["Fixed notice"]
+
+
 def test_chat_rejects_missing_api_key(client, monkeypatch):
     monkeypatch.setattr(settings, "CHAT_API_KEY", SecretStr(API_KEY))
 

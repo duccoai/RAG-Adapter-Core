@@ -68,6 +68,15 @@ def _build_sections(result: AnswerBase) -> list[str]:
     labels = profile.labels
     sections = [result.answer.strip()]
 
+    unique_notices = list(
+        dict.fromkeys(
+            notice.strip()
+            for notice in getattr(result, "notices", [])
+            if notice and notice.strip()
+        )
+    )
+    sections.extend(unique_notices)
+
     for item in profile.channel_fields:
         value = getattr(result, item.field, None)
         if value is None:

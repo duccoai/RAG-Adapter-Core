@@ -37,6 +37,7 @@ def test_answer_base_uses_profile_minimum_and_preserves_core_fields(monkeypatch)
         "answer": "fine",
         "sources": [],
         "urgency_flag": False,
+        "notices": [],
     }
 
 
@@ -54,7 +55,7 @@ def test_answer_base_rejects_answer_shorter_than_profile_minimum(monkeypatch):
 
 
 @pytest.mark.parametrize("type_spec", ["str | None", "string | null"])
-def test_build_answer_model_adds_profile_fields_without_notices(type_spec):
+def test_build_answer_model_adds_profile_fields_and_core_notices(type_spec):
     model = schema_factory.build_answer_model(_profile_for_schema(type_spec))
 
     answer = model(answer="A valid answer.", recommended_dosage=None)
@@ -63,9 +64,10 @@ def test_build_answer_model_adds_profile_fields_without_notices(type_spec):
         "answer": "A valid answer.",
         "sources": [],
         "urgency_flag": False,
+        "notices": [],
         "recommended_dosage": None,
     }
-    assert "notices" not in model.model_json_schema()["properties"]
+    assert "notices" in model.model_json_schema()["properties"]
     assert "disclaimer" not in model.model_fields
 
 

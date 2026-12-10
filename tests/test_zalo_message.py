@@ -84,16 +84,18 @@ def test_format_orders_answer_channel_fields_sources_disclaimer():
     result = _result(
         recommended_dosage="Paracetamol 500mg mỗi 6 giờ",
         sources=["Hướng dẫn sốt xuất huyết, trang 3"],
+        notices=["Notice"],
     )
     channel_field = get_profile().channel_fields[0]
 
     text = "\n\n".join(format_zalo_reply(result, limit=2000))
 
     answer_pos = text.index("Nghỉ ngơi")
+    notice_pos = text.index("Notice")
     field_pos = text.index(channel_field.label)
     sources_pos = text.index(get_profile().labels.sources)
     disclaimer_pos = text.index(get_profile().messages.disclaimer)
-    assert answer_pos < field_pos < sources_pos < disclaimer_pos
+    assert answer_pos < notice_pos < field_pos < sources_pos < disclaimer_pos
 
 
 def test_format_omits_channel_fields_and_sources_when_empty():
@@ -153,6 +155,7 @@ def test_format_renders_configured_fields_in_order_before_sources_and_disclaimer
 
     assert text == (
         "Answer\n\n"
+        "Notice\n\n"
         "First: one\n\n"
         "Second: two\n\n"
         "Sources:\n- Document\n- Tài liệu tổng hợp: https://example.com/compiled\n\n"
@@ -260,6 +263,16 @@ def test_result_to_text_formats_sections_without_splitting():
         f"{profile.labels.sources}\n- Tài liệu A\n- Tài liệu B\n\n"
         f"{profile.messages.disclaimer}"
     )
+
+
+def test_result_to_text_renders_unique_notices_after_answer():
+    notice = "Danh sách có thể chưa đầy đủ."
+    result = _result(notices=[notice, notice])
+
+    text = result_to_text(result)
+
+    assert text.count(notice) == 1
+    assert text.index(notice) > text.index(result.answer)
 
 
 def test_format_supports_domain_neutral_answer_without_dosage_field():
