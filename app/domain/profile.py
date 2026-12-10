@@ -3,7 +3,7 @@ from functools import lru_cache
 import logging
 from pathlib import Path
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 import yaml
 
 from app.core.config import settings
@@ -57,6 +57,30 @@ class CitationConfig(BaseModel):
     document_url: str | None = None
 
 
+class ScopeLimitsConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    listing_patterns: list[str] = Field(min_length=1)
+    count_patterns: list[str] = Field(min_length=1)
+    listing_notice: str = Field(min_length=1)
+    count_refusal_message: str = Field(min_length=1)
+    list_top_k: int = Field(default=5, gt=0, strict=True)
+
+    @field_validator("listing_patterns", "count_patterns")
+    @classmethod
+    def require_nonempty_patterns(cls, patterns: list[str]) -> list[str]:
+        if any(not pattern.strip() for pattern in patterns):
+            raise ValueError("Scope limit patterns must not be empty")
+        return patterns
+
+    @field_validator("listing_notice", "count_refusal_message")
+    @classmethod
+    def require_nonempty_messages(cls, message: str) -> str:
+        if not message.strip():
+            raise ValueError("Scope limit messages must not be empty")
+        return message
+
+
 class ChannelField(BaseModel):
     field: str
     label: str
@@ -74,6 +98,7 @@ class DomainProfile(BaseModel):
     messages: MessagesConfig
     labels: LabelsConfig
     citation: CitationConfig = Field(default_factory=CitationConfig)
+    scope_limits: ScopeLimitsConfig | None = None
     answer_schema: dict[str, dict]    # Spec trường bổ sung, dùng bởi schema_factory
     channel_fields: list[ChannelField] = Field(default_factory=list)
 
