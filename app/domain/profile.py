@@ -60,20 +60,31 @@ class CitationConfig(BaseModel):
 class ScopeLimitsConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    listing_patterns: list[str] = Field(min_length=1)
-    count_patterns: list[str] = Field(min_length=1)
-    listing_notice: str = Field(min_length=1)
-    count_refusal_message: str = Field(min_length=1)
-    list_top_k: int = Field(default=5, gt=0, strict=True)
+    count_patterns: list[str] = Field(
+        default_factory=lambda: ["bao nhiêu", "có bao nhiêu", "đếm số"],
+        min_length=1,
+    )
+    list_notice: str = Field(
+        default="Tôi chỉ truy xuất được một số kết quả liên quan; thông tin có thể chưa đầy đủ.",
+        min_length=1,
+    )
+    count_refusal_message: str = Field(
+        default=(
+            "Tôi không thể đếm chính xác trên toàn bộ tài liệu từ các kết quả "
+            "truy xuất. Vui lòng thu hẹp phạm vi câu hỏi để tra cứu cụ thể hơn."
+        ),
+        min_length=1,
+    )
+    default_top_k: int = Field(default=5, gt=0, strict=True)
 
-    @field_validator("listing_patterns", "count_patterns")
+    @field_validator("count_patterns")
     @classmethod
     def require_nonempty_patterns(cls, patterns: list[str]) -> list[str]:
         if any(not pattern.strip() for pattern in patterns):
             raise ValueError("Scope limit patterns must not be empty")
         return patterns
 
-    @field_validator("listing_notice", "count_refusal_message")
+    @field_validator("list_notice", "count_refusal_message")
     @classmethod
     def require_nonempty_messages(cls, message: str) -> str:
         if not message.strip():
@@ -98,7 +109,7 @@ class DomainProfile(BaseModel):
     messages: MessagesConfig
     labels: LabelsConfig
     citation: CitationConfig = Field(default_factory=CitationConfig)
-    scope_limits: ScopeLimitsConfig | None = None
+    scope_limits: ScopeLimitsConfig = Field(default_factory=ScopeLimitsConfig)
     answer_schema: dict[str, dict]    # Spec trường bổ sung, dùng bởi schema_factory
     channel_fields: list[ChannelField] = Field(default_factory=list)
 

@@ -80,53 +80,36 @@ def test_get_profile_reads_prompt_and_caches(profile_config):
     assert profile.ingest.heading_pattern is None
     assert profile.channel_fields == []
     assert profile.citation == profile_module.CitationConfig()
-    assert profile.scope_limits is None
+    assert profile.scope_limits == profile_module.ScopeLimitsConfig()
     assert profile_module.get_profile() is profile
 
 
 def test_get_profile_reads_scope_limits(profile_config):
     _, _, write_profile = profile_config
-    scope_limits = {
-        "listing_patterns": ["liệt kê", "danh sách"],
-        "count_patterns": ["bao nhiêu"],
-        "listing_notice": "Danh sách có thể chưa đầy đủ.",
-        "count_refusal_message": "Không thể đếm; hãy hỏi theo khu vực.",
-        "list_top_k": 5,
-    }
-    write_profile(scope_limits=scope_limits)
+    write_profile(scope_limits={"count_patterns": ["count me"]})
 
     profile = profile_module.get_profile()
 
-    assert profile.scope_limits == profile_module.ScopeLimitsConfig(**scope_limits)
+    assert profile.scope_limits.count_patterns == ["count me"]
+    assert profile.scope_limits.default_top_k == 5
+    assert profile.scope_limits.list_notice == (
+        "Tôi chỉ truy xuất được một số kết quả liên quan; thông tin có thể chưa đầy đủ."
+    )
 
 
 @pytest.mark.parametrize(
     "scope_limits",
     [
         {
-            "listing_patterns": [],
-            "count_patterns": ["bao nhiêu"],
-            "listing_notice": "Danh sách có thể chưa đầy đủ.",
-            "count_refusal_message": "Không thể đếm; hãy hỏi theo khu vực.",
+            "count_patterns": [],
         },
         {
-            "listing_patterns": ["liệt kê"],
-            "count_patterns": ["bao nhiêu"],
-            "listing_notice": "Danh sách có thể chưa đầy đủ.",
-            "count_refusal_message": "Không thể đếm; hãy hỏi theo khu vực.",
-            "list_top_k": 0,
+            "count_patterns": [" "],
         },
         {
-            "listing_patterns": [" "],
-            "count_patterns": ["bao nhiêu"],
-            "listing_notice": "Danh sách có thể chưa đầy đủ.",
-            "count_refusal_message": "Không thể đếm; hãy hỏi theo khu vực.",
+            "default_top_k": 0,
         },
         {
-            "listing_patterns": ["liệt kê"],
-            "count_patterns": ["bao nhiêu"],
-            "listing_notice": "Danh sách có thể chưa đầy đủ.",
-            "count_refusal_message": "Không thể đếm; hãy hỏi theo khu vực.",
             "list_topk": 5,
         },
     ],
@@ -302,24 +285,7 @@ def test_liturgy_profile_loads_requested_configuration(monkeypatch):
     assert profile.emergency.keywords == []
     assert profile.answer_schema == {}
     assert profile.channel_fields == []
-    assert profile.scope_limits == profile_module.ScopeLimitsConfig(
-        listing_patterns=[
-            "liệt kê",
-            "danh sách",
-            "những nhà thờ nào",
-            "các nhà thờ",
-        ],
-        count_patterns=["bao nhiêu", "có bao nhiêu", "đếm số"],
-        listing_notice=(
-            "Mình chỉ tra cứu được một số kết quả gần nhất trong tài liệu, "
-            "danh sách có thể chưa đầy đủ."
-        ),
-        count_refusal_message=(
-            "Mình không thể đếm chính xác trên toàn bộ tài liệu. "
-            "Bạn vui lòng hỏi theo từng khu vực để mình tra cứu cụ thể hơn."
-        ),
-        list_top_k=5,
-    )
+    assert profile.scope_limits == profile_module.ScopeLimitsConfig()
     assert profile.citation == profile_module.CitationConfig(
         document_label="Tài liệu tổng hợp (cập nhật 04/12/2026)",
         document_url=(

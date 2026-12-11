@@ -1,6 +1,5 @@
 import asyncio
 from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -26,16 +25,11 @@ def liturgy_profile(monkeypatch):
         schema_factory.get_answer_model.cache_clear()
 
 
-def test_scope_question_matching_is_case_insensitive_and_count_has_priority(
+def test_scope_question_matching_is_case_insensitive_without_listing_patterns(
     liturgy_profile,
 ):
-    assert (
-        rag_engine.classify_scope_question(
-            "Liệt kê các nhà thờ có bao nhiêu?"
-        )
-        == "count"
-    )
-    assert rag_engine.classify_scope_question("DANH SÁCH nhà thờ") == "listing"
+    assert rag_engine.classify_scope_question("Có BAO NHIÊU nhà thờ?") == "count"
+    assert rag_engine.classify_scope_question("DANH SÁCH nhà thờ") is None
 
 
 @pytest.mark.parametrize(
@@ -47,40 +41,6 @@ def test_scope_question_matching_is_case_insensitive_and_count_has_priority(
 )
 def test_scope_question_matching_respects_phrase_boundaries(liturgy_profile, query):
     assert rag_engine.classify_scope_question(query) is None
-
-
-def test_scope_question_matching_is_disabled_without_profile_configuration(
-    monkeypatch,
-):
-    monkeypatch.setattr(
-        rag_engine,
-        "get_profile",
-        lambda: SimpleNamespace(scope_limits=None),
-    )
-
-    assert rag_engine.classify_scope_question("Liệt kê các nhà thờ") is None
-
-
-def test_unconfigured_scope_limits_leave_normal_answer_flow_enabled(
-    liturgy_profile, monkeypatch
-):
-    profile_without_limits = liturgy_profile.model_copy(
-        update={"scope_limits": None}
-    )
-    monkeypatch.setattr(
-        rag_engine,
-        "get_profile",
-        lambda: profile_without_limits,
-    )
-    retrieve = AsyncMock(return_value=[])
-    monkeypatch.setattr(rag_engine, "retrieve_contexts", retrieve)
-
-    result = asyncio.run(rag_engine.answer_query("Liệt kê các nhà thờ"))
-
-    retrieve.assert_awaited_once()
-    assert retrieve.await_args.kwargs["top_k"] == 3
-    assert result.answer == profile_without_limits.messages.no_context
-    assert result.notices == []
 
 
 def test_count_question_returns_fixed_refusal_without_retrieval_or_llm(
@@ -103,15 +63,15 @@ def test_count_question_returns_fixed_refusal_without_retrieval_or_llm(
     generate.assert_not_awaited()
 
 
-def test_listing_uses_profile_top_k_and_one_fixed_notice(liturgy_profile):
-    notice = liturgy_profile.scope_limits.listing_notice
+def test_retrieval_limit_uses_default_top_k_and_one_fixed_notice(liturgy_profile):
+    notice = liturgy_profile.scope_limits.list_notice
     matches = [
         {
             "content": "Giờ lễ",
             "similarity": 0.9,
             "metadata": {"source": "liturgy.pdf"},
         }
-    ]
+    ] * liturgy_profile.scope_limits.default_top_k
     with (
         patch.object(
             rag_engine,
@@ -129,13 +89,40 @@ def test_listing_uses_profile_top_k_and_one_fixed_notice(liturgy_profile):
             ),
         ) as generate,
     ):
-        result = asyncio.run(rag_engine.answer_query("Liệt kê các nhà thờ"))
+        result = asyncio.run(rag_engine.answer_query("Thông tin nhà thờ"))
 
-    assert retrieve.await_args.kwargs["top_k"] == liturgy_profile.scope_limits.list_top_k
+    assert retrieve.await_args.kwargs["top_k"] == liturgy_profile.scope_limits.default_top_k
     assert generate.await_count == 1
     assert result.answer.count(notice) == 0
     assert result.notices == [notice]
     assert result.notices.count(notice) == 1
+
+
+def test_retrieval_limit_notice_is_omitted_below_top_k(liturgy_profile):
+    matches = [
+        {
+            "content": "Giờ lễ",
+            "similarity": 0.9,
+            "metadata": {"source": "liturgy.pdf"},
+        }
+    ]
+    with (
+        patch.object(
+            rag_engine,
+            "retrieve_contexts",
+            new_callable=AsyncMock,
+            return_value=matches,
+        ),
+        patch.object(
+            rag_engine,
+            "generate_answer",
+            new_callable=AsyncMock,
+            return_value=AnswerBase(answer="Thông tin truy xuất được."),
+        ),
+    ):
+        result = asyncio.run(rag_engine.answer_query("Thông tin nhà thờ"))
+
+    assert result.notices == []
 
 
 def test_count_questions_bypass_cache_and_cache_writes(liturgy_profile, monkeypatch):
@@ -167,7 +154,7 @@ def test_count_questions_bypass_cache_and_cache_writes(liturgy_profile, monkeypa
     cache_write.assert_not_awaited()
 
 
-def test_listing_question_uses_profile_top_k_in_cache_key(
+def test_default_top_k_is_used_in_cache_key(
     liturgy_profile, monkeypatch
 ):
     monkeypatch.setattr(
@@ -188,12 +175,12 @@ def test_listing_question_uses_profile_top_k_in_cache_key(
     asyncio.run(
         chat_memory_service.answer_with_memory(
             "user-1",
-            "Liệt kê các nhà thờ",
+            "Thông tin nhà thờ",
         )
     )
 
     assert cache_read.await_args.args[0] == chat_memory_service._cache_key(
-        "Liệt kê các nhà thờ",
+        "Thông tin nhà thờ",
         None,
-        liturgy_profile.scope_limits.list_top_k,
+        liturgy_profile.scope_limits.default_top_k,
     )
