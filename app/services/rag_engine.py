@@ -24,7 +24,7 @@ from app.core.exceptions import (
     NonRetryableError,
     TransientServiceException,
 )
-from app.domain.profile import get_profile
+from app.domain.profile import get_profile, retrieval_top_k
 from app.domain.schema_factory import get_answer_model
 from app.schemas.answer import AnswerBase
 from app.db.pgvector_store import (
@@ -75,6 +75,8 @@ def check_input_guardrail(query: str) -> AnswerBase | None:
 def classify_scope_question(query: str) -> ScopeQuestionType | None:
     """Classify count questions using phrases configured in the active profile."""
     scope_limits = get_profile().scope_limits
+    if scope_limits is None:
+        return None
 
     def matches(patterns: list[str]) -> bool:
         return any(
@@ -596,8 +598,8 @@ async def answer_query(
     profile = get_profile()
     scope_question_type = classify_scope_question(query)
     if top_k is None:
-        top_k = profile.scope_limits.default_top_k
-    if scope_question_type == "count":
+        top_k = retrieval_top_k(profile)
+    if scope_question_type == "count" and profile.scope_limits is not None:
         return get_answer_model()(
             answer=profile.scope_limits.count_refusal_message,
             sources=[],
@@ -647,7 +649,7 @@ async def answer_query(
         matches=matches,
     )
     result.notices = []
-    if len(matches) >= top_k:
+    if profile.scope_limits is not None and len(matches) >= top_k:
         return _attach_retrieval_limit_notice(
             result,
             notice=profile.scope_limits.list_notice,

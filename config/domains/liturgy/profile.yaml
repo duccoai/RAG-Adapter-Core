@@ -14,6 +14,9 @@ ingest:
 retrieval:
   similarity_threshold: 0.64
 
+# Bật quy tắc phạm vi (đếm, thông báo liệt kê) với giá trị mặc định của lõi.
+scope_limits: {}
+
 emergency:
   keywords: []
 

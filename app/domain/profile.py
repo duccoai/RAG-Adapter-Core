@@ -61,7 +61,14 @@ class ScopeLimitsConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     count_patterns: list[str] = Field(
-        default_factory=lambda: ["bao nhiêu", "có bao nhiêu", "đếm số"],
+        default_factory=lambda: [
+            "bao nhiêu",
+            "tổng số",
+            "số lượng",
+            "có tất cả",
+            "how many",
+            "total number",
+        ],
         min_length=1,
     )
     list_notice: str = Field(
@@ -109,9 +116,20 @@ class DomainProfile(BaseModel):
     messages: MessagesConfig
     labels: LabelsConfig
     citation: CitationConfig = Field(default_factory=CitationConfig)
-    scope_limits: ScopeLimitsConfig = Field(default_factory=ScopeLimitsConfig)
+    # None: profile không khai báo scope_limits, quy tắc phạm vi (đếm, thông báo liệt kê) tắt.
+    scope_limits: ScopeLimitsConfig | None = None
     answer_schema: dict[str, dict]    # Spec trường bổ sung, dùng bởi schema_factory
     channel_fields: list[ChannelField] = Field(default_factory=list)
+
+
+DEFAULT_RETRIEVAL_TOP_K = 3
+
+
+def retrieval_top_k(profile: DomainProfile) -> int:
+    """Top-k truy xuất mặc định: profile bật scope_limits dùng default_top_k, profile khác giữ 3."""
+    if profile.scope_limits is None:
+        return DEFAULT_RETRIEVAL_TOP_K
+    return profile.scope_limits.default_top_k
 
 
 @lru_cache(maxsize=1)

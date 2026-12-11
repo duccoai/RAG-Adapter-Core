@@ -3,7 +3,7 @@ import logging
 
 from app.core.config import settings
 from app.db.redis_cache import get_redis
-from app.domain.profile import get_profile
+from app.domain.profile import get_profile, retrieval_top_k
 from app.domain.schema_factory import get_answer_model
 from app.schemas import answer as answer_schema
 from app.schemas.answer import AnswerBase
@@ -57,7 +57,7 @@ async def answer_with_memory(
 
     scope_question_type = classify_scope_question(message)
     if top_k is None:
-        top_k = get_profile().scope_limits.default_top_k
+        top_k = retrieval_top_k(get_profile())
 
     history = await load_history(user_id)
     cache_key = _cache_key(message, category, top_k)
