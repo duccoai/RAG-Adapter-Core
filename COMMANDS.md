@@ -40,3 +40,4 @@ ssh -p 443 -R0:localhost:8000 a.pinggy.io
 https://api.telegram.org/bot<TOKEN_BOT>/setWebhook?url=<LINK>/api/v1/telegram/webhook&secret_token=<MA_SECRET_TRONG_ENV>
 
 
+docker compose logs -f --tail=50 app worker

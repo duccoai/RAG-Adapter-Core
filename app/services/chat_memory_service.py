@@ -3,7 +3,7 @@ import logging
 
 from app.core.config import settings
 from app.db.redis_cache import get_redis
-from app.domain.profile import get_profile
+from app.domain.profile import get_profile, retrieval_top_k
 from app.domain.schema_factory import get_answer_model
 from app.schemas import answer as answer_schema
 from app.schemas.answer import AnswerBase
@@ -46,7 +46,7 @@ async def answer_with_memory(
     user_id: str,
     message: str,
     category: str | None = None,
-    top_k: int = 3,
+    top_k: int | None = None,
     similarity_threshold: float | None = None,
     persist_history: bool = True,
 ) -> AnswerBase:
@@ -56,11 +56,8 @@ async def answer_with_memory(
         return emergency
 
     scope_question_type = classify_scope_question(message)
-    if scope_question_type == "listing":
-        scope_limits = get_profile().scope_limits
-        if scope_limits is None:
-            raise RuntimeError("Scope limit configuration disappeared during request")
-        top_k = scope_limits.list_top_k
+    if top_k is None:
+        top_k = retrieval_top_k(get_profile())
 
     history = await load_history(user_id)
     cache_key = _cache_key(message, category, top_k)

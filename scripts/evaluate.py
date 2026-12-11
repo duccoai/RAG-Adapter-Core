@@ -606,13 +606,9 @@ def main() -> None:
         commit=_git_commit(),
         run_at=datetime.now().astimezone(),
         query_rewrite_enabled=settings.QUERY_REWRITE_ENABLED,
-        listing_notice=(
-            profile.scope_limits.listing_notice if profile.scope_limits else None
-        ),
+        listing_notice=profile.scope_limits.list_notice if profile.scope_limits else None,
         count_refusal_message=(
-            profile.scope_limits.count_refusal_message
-            if profile.scope_limits
-            else None
+            profile.scope_limits.count_refusal_message if profile.scope_limits else None
         ),
     )
 

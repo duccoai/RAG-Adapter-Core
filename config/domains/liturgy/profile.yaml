@@ -14,6 +14,9 @@ ingest:
 retrieval:
   similarity_threshold: 0.64
 
+# Bật quy tắc phạm vi (đếm, thông báo liệt kê) với giá trị mặc định của lõi.
+scope_limits: {}
+
 emergency:
   keywords: []
 
@@ -36,22 +39,6 @@ labels:
 citation:
   document_label: "Tài liệu tổng hợp (cập nhật 04/12/2026)"
   document_url: "https://github.com/duccoai/RAG-Adapter-Core/blob/2ed4913822ca9aca0fc145c957448fe7e842e0e9/data/raw_pdfs/liturgy/tra_cuu_phung_vu_tphcm.pdf"
-
-scope_limits:
-  listing_patterns:
-    - "liệt kê"
-    - "danh sách"
-    - "những nhà thờ nào"
-    - "các nhà thờ"
-  count_patterns:
-    - "bao nhiêu"
-    - "có bao nhiêu"
-    - "đếm số"
-  listing_notice: >-
-    Mình chỉ tra cứu được một số kết quả gần nhất trong tài liệu, danh sách có thể chưa đầy đủ.
-  count_refusal_message: >-
-    Mình không thể đếm chính xác trên toàn bộ tài liệu. Bạn vui lòng hỏi theo từng khu vực để mình tra cứu cụ thể hơn.
-  list_top_k: 5
 
 answer_schema: {}
 
