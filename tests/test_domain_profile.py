@@ -80,7 +80,7 @@ def test_get_profile_reads_prompt_and_caches(profile_config):
     assert profile.ingest.heading_pattern is None
     assert profile.channel_fields == []
     assert profile.citation == profile_module.CitationConfig()
-    assert profile.scope_limits == profile_module.ScopeLimitsConfig()
+    assert profile.scope_limits is None
     assert profile_module.get_profile() is profile
 
 
