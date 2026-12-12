@@ -326,7 +326,6 @@ def _print_report(
     run_at: datetime,
     query_rewrite_enabled: bool = False,
     listing_notice: str | None = None,
-    count_refusal_message: str | None = None,
 ) -> None:
     retrieval_answerable_count = int(summary["retrieval_answerable_count"])
     out_of_scope_count = int(summary["out_of_scope_count"])
@@ -382,7 +381,6 @@ def _print_report(
     _print_answer_policy_report(
         results,
         listing_notice=listing_notice,
-        count_refusal_message=count_refusal_message,
     )
 
 
@@ -398,7 +396,6 @@ def _print_answer_policy_report(
     results: Sequence[dict[str, Any]],
     *,
     listing_notice: str | None,
-    count_refusal_message: str | None,
 ) -> None:
     rows = []
     for question_type, label in (("listing", "Liệt kê"), ("count", "Đếm")):
@@ -423,18 +420,9 @@ def _print_answer_policy_report(
                 if listing_notice and answers
                 else "—"
             )
-            refusal_rate = "—"
             no_number_rate = "—"
         else:
             notice_rate = "—"
-            refusal_rate = (
-                _format_rate(
-                    sum(count_refusal_message in answer for answer in answers),
-                    len(answers),
-                )
-                if count_refusal_message and answers
-                else "—"
-            )
             no_number_rate = (
                 _format_rate(
                     sum(not _contains_number(answer) for answer in answers),
@@ -444,7 +432,7 @@ def _print_answer_policy_report(
                 else "—"
             )
         rows.append(
-            (label, str(len(group)), notice_rate, refusal_rate, no_number_rate)
+            (label, str(len(group)), notice_rate, no_number_rate)
         )
 
     if not rows:
@@ -453,7 +441,6 @@ def _print_answer_policy_report(
         "Nhóm câu hỏi",
         "Số mẫu",
         "Có thông báo giới hạn",
-        "Từ chối đếm",
         "Không có con số",
     )
     widths = [
@@ -607,9 +594,6 @@ def main() -> None:
         run_at=datetime.now().astimezone(),
         query_rewrite_enabled=settings.QUERY_REWRITE_ENABLED,
         listing_notice=profile.scope_limits.list_notice if profile.scope_limits else None,
-        count_refusal_message=(
-            profile.scope_limits.count_refusal_message if profile.scope_limits else None
-        ),
     )
 
 

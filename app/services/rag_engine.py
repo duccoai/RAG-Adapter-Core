@@ -4,7 +4,6 @@ import asyncio
 import re
 import time
 import unicodedata
-from typing import Literal
 
 import httpx
 import httpx2
@@ -35,7 +34,6 @@ from app.db.pgvector_store import (
 from app.services.embedding import embed_documents, embed_queries
 
 logger = logging.getLogger(__name__)
-ScopeQuestionType = Literal["count"]
 
 # Cho phép đủ thời gian sinh JSON; vẫn giới hạn từng model trước khi fallback.
 LLM_TIMEOUT_MS = int(settings.GEMINI_REQUEST_TIMEOUT * 1000)
@@ -70,26 +68,6 @@ def check_input_guardrail(query: str) -> AnswerBase | None:
             urgency_flag=True,
         )
     return None
-
-
-def classify_scope_question(query: str) -> ScopeQuestionType | None:
-    """Classify count questions using phrases configured in the active profile."""
-    scope_limits = get_profile().scope_limits
-    if scope_limits is None:
-        return None
-
-    def matches(patterns: list[str]) -> bool:
-        return any(
-            re.search(
-                rf"(?<!\w){re.escape(pattern.strip())}(?!\w)",
-                query,
-                flags=re.IGNORECASE,
-            )
-            is not None
-            for pattern in patterns
-        )
-
-    return "count" if matches(scope_limits.count_patterns) else None
 
 
 def _attach_retrieval_limit_notice(
@@ -596,16 +574,8 @@ async def answer_query(
         return emergency_response
 
     profile = get_profile()
-    scope_question_type = classify_scope_question(query)
     if top_k is None:
         top_k = retrieval_top_k(profile)
-    if scope_question_type == "count" and profile.scope_limits is not None:
-        return get_answer_model()(
-            answer=profile.scope_limits.count_refusal_message,
-            sources=[],
-            urgency_flag=False,
-            notices=[],
-        )
 
     deadline = time.monotonic() + settings.ANSWER_TOTAL_TIMEOUT
 

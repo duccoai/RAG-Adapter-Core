@@ -25,42 +25,40 @@ def liturgy_profile(monkeypatch):
         schema_factory.get_answer_model.cache_clear()
 
 
-def test_scope_question_matching_is_case_insensitive_without_listing_patterns(
-    liturgy_profile,
-):
-    assert rag_engine.classify_scope_question("Có BAO NHIÊU nhà thờ?") == "count"
-    assert rag_engine.classify_scope_question("DANH SÁCH nhà thờ") is None
-
-
-@pytest.mark.parametrize(
-    "query",
-    [
-        "Tôi đang ghi xliệt kêy vào tài liệu.",
-        "Tôi đang ghi xbao nhiêuy vào tài liệu.",
-    ],
-)
-def test_scope_question_matching_respects_phrase_boundaries(liturgy_profile, query):
-    assert rag_engine.classify_scope_question(query) is None
-
-
-def test_count_question_returns_fixed_refusal_without_retrieval_or_llm(
-    liturgy_profile,
-):
+def test_count_question_uses_normal_retrieval_and_generation(liturgy_profile):
     with (
-        patch.object(rag_engine, "retrieve_contexts", new_callable=AsyncMock) as retrieve,
-        patch.object(rag_engine, "generate_answer", new_callable=AsyncMock) as generate,
+        patch.object(
+            rag_engine,
+            "rewrite_query",
+            new_callable=AsyncMock,
+            return_value="Có bao nhiêu nhà thờ trong tài liệu?",
+        ),
+        patch.object(
+            rag_engine,
+            "retrieve_contexts",
+            new_callable=AsyncMock,
+            return_value=[
+                {
+                    "content": "Nhà thờ A",
+                    "similarity": 0.9,
+                    "metadata": {"source": "liturgy.pdf"},
+                }
+            ],
+        ) as retrieve,
+        patch.object(
+            rag_engine,
+            "generate_answer",
+            new_callable=AsyncMock,
+            return_value=AnswerBase(answer="Có nhà thờ A trong tài liệu."),
+        ) as generate,
     ):
         result = asyncio.run(
             rag_engine.answer_query("Có bao nhiêu nhà thờ trong tài liệu?")
         )
 
-    assert result.answer == liturgy_profile.scope_limits.count_refusal_message
-    assert result.sources == []
-    assert result.notices == []
-    assert result.answer.count(liturgy_profile.scope_limits.count_refusal_message) == 1
-    assert not any(character.isdigit() for character in result.answer)
-    retrieve.assert_not_awaited()
-    generate.assert_not_awaited()
+    retrieve.assert_awaited_once()
+    generate.assert_awaited_once()
+    assert result.answer == "Có nhà thờ A trong tài liệu."
 
 
 def test_retrieval_limit_uses_default_top_k_and_one_fixed_notice(liturgy_profile):
@@ -125,7 +123,7 @@ def test_retrieval_limit_notice_is_omitted_below_top_k(liturgy_profile):
     assert result.notices == []
 
 
-def test_count_questions_bypass_cache_and_cache_writes(liturgy_profile, monkeypatch):
+def test_count_questions_use_regular_cache_flow(liturgy_profile, monkeypatch):
     monkeypatch.setattr(
         chat_memory_service,
         "load_history",
@@ -134,9 +132,7 @@ def test_count_questions_bypass_cache_and_cache_writes(liturgy_profile, monkeypa
     cached = AsyncMock(return_value=None)
     cache_write = AsyncMock()
     query = AsyncMock(
-        return_value=AnswerBase(
-            answer=liturgy_profile.scope_limits.count_refusal_message
-        )
+        return_value=AnswerBase(answer="Có một số nhà thờ trong tài liệu.")
     )
     monkeypatch.setattr(chat_memory_service, "_get_cached", cached)
     monkeypatch.setattr(chat_memory_service, "_set_cached", cache_write)
@@ -150,8 +146,8 @@ def test_count_questions_bypass_cache_and_cache_writes(liturgy_profile, monkeypa
         )
     )
 
-    cached.assert_not_awaited()
-    cache_write.assert_not_awaited()
+    cached.assert_awaited_once()
+    cache_write.assert_awaited_once()
 
 
 def test_default_top_k_is_used_in_cache_key(
@@ -200,20 +196,6 @@ def medical_profile(monkeypatch):
         schema_factory.get_answer_model.cache_clear()
 
 
-@pytest.mark.parametrize(
-    "query",
-    [
-        "Tổng số nhà thờ là bao nhiêu?",
-        "Số lượng giờ lễ ở Tân Định?",
-        "Có tất cả bao nhiêu lễ?",
-        "How many parishes are listed?",
-        "What is the total number of masses?",
-    ],
-)
-def test_default_count_patterns_cover_spec_phrases(liturgy_profile, query):
-    assert rag_engine.classify_scope_question(query) == "count"
-
-
 def test_profile_without_scope_limits_has_no_scope_rules(medical_profile):
     matches = [
         {"content": "Liều dùng", "similarity": 0.9, "metadata": {"source": "drug.pdf"}}
@@ -238,7 +220,6 @@ def test_profile_without_scope_limits_has_no_scope_rules(medical_profile):
         )
 
     assert medical_profile.scope_limits is None
-    assert rag_engine.classify_scope_question("Liều paracetamol bao nhiêu mg?") is None
     assert retrieve.await_args.kwargs["top_k"] == 3
     assert result.notices == []
     assert result.answer == "Liều theo tài liệu."

@@ -11,9 +11,21 @@ from app.domain import profile as profile_module
 
 @pytest.fixture
 def profile_config(tmp_path, monkeypatch):
-    profile_root = tmp_path / "domains"
+    config_root = tmp_path / "config"
+    profile_root = config_root / "domains"
     profile_dir = profile_root / "test"
     profile_dir.mkdir(parents=True)
+    defaults_dir = config_root / "defaults"
+    defaults_dir.mkdir()
+    (defaults_dir / "scope_limits.yaml").write_text(
+        yaml.safe_dump(
+            {
+                "list_notice": "Default notice",
+                "default_top_k": 5,
+            }
+        ),
+        encoding="utf-8",
+    )
     profile_path = profile_dir / "profile.yaml"
     prompt_path = profile_dir / "system.md"
     profile_data = {
@@ -86,26 +98,32 @@ def test_get_profile_reads_prompt_and_caches(profile_config):
 
 def test_get_profile_reads_scope_limits(profile_config):
     _, _, write_profile = profile_config
-    write_profile(scope_limits={"count_patterns": ["count me"]})
+    write_profile(scope_limits={})
 
     profile = profile_module.get_profile()
 
-    assert profile.scope_limits.count_patterns == ["count me"]
     assert profile.scope_limits.default_top_k == 5
-    assert profile.scope_limits.list_notice == (
-        "Tôi chỉ truy xuất được một số kết quả liên quan; thông tin có thể chưa đầy đủ."
+    assert profile.scope_limits.list_notice == "Default notice"
+
+
+def test_profile_scope_limits_override_shared_defaults(profile_config):
+    _, _, write_profile = profile_config
+    write_profile(
+        scope_limits={
+            "list_notice": "Profile notice",
+            "default_top_k": 8,
+        }
     )
+
+    profile = profile_module.get_profile()
+
+    assert profile.scope_limits.list_notice == "Profile notice"
+    assert profile.scope_limits.default_top_k == 8
 
 
 @pytest.mark.parametrize(
     "scope_limits",
     [
-        {
-            "count_patterns": [],
-        },
-        {
-            "count_patterns": [" "],
-        },
         {
             "default_top_k": 0,
         },
@@ -285,7 +303,10 @@ def test_liturgy_profile_loads_requested_configuration(monkeypatch):
     assert profile.emergency.keywords == []
     assert profile.answer_schema == {}
     assert profile.channel_fields == []
-    assert profile.scope_limits == profile_module.ScopeLimitsConfig()
+    assert profile.scope_limits == profile_module.ScopeLimitsConfig(
+        list_notice="Tôi chỉ truy xuất được một số kết quả liên quan; thông tin có thể chưa đầy đủ.",
+        default_top_k=5,
+    )
     assert profile.citation == profile_module.CitationConfig(
         document_label="Tài liệu tổng hợp (cập nhật 04/12/2026)",
         document_url=(

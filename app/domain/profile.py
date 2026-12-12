@@ -60,40 +60,12 @@ class CitationConfig(BaseModel):
 class ScopeLimitsConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    count_patterns: list[str] = Field(
-        default_factory=lambda: [
-            "bao nhiêu",
-            "tổng số",
-            "số lượng",
-            "có tất cả",
-            "how many",
-            "total number",
-        ],
-        min_length=1,
-    )
-    list_notice: str = Field(
-        default="Tôi chỉ truy xuất được một số kết quả liên quan; thông tin có thể chưa đầy đủ.",
-        min_length=1,
-    )
-    count_refusal_message: str = Field(
-        default=(
-            "Tôi không thể đếm chính xác trên toàn bộ tài liệu từ các kết quả "
-            "truy xuất. Vui lòng thu hẹp phạm vi câu hỏi để tra cứu cụ thể hơn."
-        ),
-        min_length=1,
-    )
-    default_top_k: int = Field(default=5, gt=0, strict=True)
+    list_notice: str = Field(min_length=1)
+    default_top_k: int = Field(gt=0, strict=True)
 
-    @field_validator("count_patterns")
+    @field_validator("list_notice")
     @classmethod
-    def require_nonempty_patterns(cls, patterns: list[str]) -> list[str]:
-        if any(not pattern.strip() for pattern in patterns):
-            raise ValueError("Scope limit patterns must not be empty")
-        return patterns
-
-    @field_validator("list_notice", "count_refusal_message")
-    @classmethod
-    def require_nonempty_messages(cls, message: str) -> str:
+    def require_nonempty_message(cls, message: str) -> str:
         if not message.strip():
             raise ValueError("Scope limit messages must not be empty")
         return message
@@ -109,16 +81,15 @@ class DomainProfile(BaseModel):
     display_name: str
     vector_table: str
     default_category: str | None = None
-    system_instruction: str           # Đã đọc từ prompt_file khi load
+    system_instruction: str
     emergency: EmergencyConfig
     ingest: IngestConfig = Field(default_factory=IngestConfig)
     retrieval: RetrievalConfig = Field(default_factory=RetrievalConfig)
     messages: MessagesConfig
     labels: LabelsConfig
     citation: CitationConfig = Field(default_factory=CitationConfig)
-    # None: profile không khai báo scope_limits, quy tắc phạm vi (đếm, thông báo liệt kê) tắt.
     scope_limits: ScopeLimitsConfig | None = None
-    answer_schema: dict[str, dict]    # Spec trường bổ sung, dùng bởi schema_factory
+    answer_schema: dict[str, dict]
     channel_fields: list[ChannelField] = Field(default_factory=list)
 
 
@@ -126,15 +97,32 @@ DEFAULT_RETRIEVAL_TOP_K = 3
 
 
 def retrieval_top_k(profile: DomainProfile) -> int:
-    """Top-k truy xuất mặc định: profile bật scope_limits dùng default_top_k, profile khác giữ 3."""
+    """Return the default retrieval limit configured for the active profile."""
     if profile.scope_limits is None:
         return DEFAULT_RETRIEVAL_TOP_K
     return profile.scope_limits.default_top_k
 
 
+def _load_scope_limits_defaults(profile_root: Path) -> dict:
+    defaults_path = profile_root.parent / "defaults" / "scope_limits.yaml"
+    try:
+        with defaults_path.open(encoding="utf-8") as defaults_file:
+            defaults = yaml.safe_load(defaults_file)
+    except FileNotFoundError as exc:
+        raise RuntimeError(
+            f"Scope limits defaults file does not exist: {defaults_path}"
+        ) from exc
+
+    if not isinstance(defaults, dict):
+        raise RuntimeError(
+            f"Scope limits defaults must contain a YAML mapping: {defaults_path}"
+        )
+    return defaults
+
+
 @lru_cache(maxsize=1)
 def get_profile() -> DomainProfile:
-    """Đọc profile theo settings.DOMAIN_PROFILE từ settings.DOMAIN_PROFILE_DIR. Lỗi cấu hình -> raise khi khởi động."""
+    """Load the selected domain profile, raising on invalid startup configuration."""
     profile_root = Path(settings.DOMAIN_PROFILE_DIR)
     if not profile_root.is_dir():
         raise RuntimeError(
@@ -151,6 +139,17 @@ def get_profile() -> DomainProfile:
 
     if not isinstance(profile_data, dict):
         raise RuntimeError(f"Domain profile must contain a YAML mapping: {profile_path}")
+
+    scope_limits = profile_data.get("scope_limits")
+    if scope_limits is not None:
+        if not isinstance(scope_limits, dict):
+            raise RuntimeError(
+                f"Domain scope_limits must contain a YAML mapping: {profile_path}"
+            )
+        profile_data["scope_limits"] = {
+            **_load_scope_limits_defaults(profile_root),
+            **scope_limits,
+        }
 
     prompt_file = profile_data.get("prompt_file")
     if not isinstance(prompt_file, str) or not prompt_file.strip():

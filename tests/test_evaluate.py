@@ -142,13 +142,13 @@ def test_answer_output_rates_report_counts_notice_refusals_and_numbers(capsys):
     _print_answer_policy_report(
         results,
         listing_notice="Lưu ý giới hạn.",
-        count_refusal_message="Mình không thể đếm.",
     )
     output = capsys.readouterr().out
 
     assert "Liệt kê" in output and "2" in output
     assert "Đếm" in output
-    assert output.count("50.0% (1/2)") == 3
+    assert output.count("50.0% (1/2)") == 2
+    assert "Từ chối đếm" not in output
     assert not _contains_number("Mình không thể đếm.")
     assert _contains_number("Có ba nhà thờ.")
 
@@ -359,7 +359,6 @@ def test_report_includes_run_metadata_and_threshold(capsys):
         commit="abc1234",
         run_at=datetime(2026, 12, 1, tzinfo=timezone.utc),
         listing_notice="Lưu ý giới hạn.",
-        count_refusal_message="Không thể đếm.",
     )
     output = capsys.readouterr().out
 

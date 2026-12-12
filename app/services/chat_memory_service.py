@@ -8,11 +8,7 @@ from app.domain.schema_factory import get_answer_model
 from app.schemas import answer as answer_schema
 from app.schemas.answer import AnswerBase
 from app.services.chat_memory import append_turn, load_history
-from app.services.rag_engine import (
-    answer_query,
-    check_input_guardrail,
-    classify_scope_question,
-)
+from app.services.rag_engine import answer_query, check_input_guardrail
 
 logger = logging.getLogger(__name__)
 
@@ -55,14 +51,13 @@ async def answer_with_memory(
     if emergency:
         return emergency
 
-    scope_question_type = classify_scope_question(message)
     if top_k is None:
         top_k = retrieval_top_k(get_profile())
 
     history = await load_history(user_id)
     cache_key = _cache_key(message, category, top_k)
 
-    if not history and scope_question_type != "count":
+    if not history:
         cached = await _get_cached(cache_key)
         if cached is not None:
             return cached
@@ -78,7 +73,6 @@ async def answer_with_memory(
     if (
         not history
         and not result.urgency_flag
-        and scope_question_type != "count"
     ):
         await _set_cached(cache_key, result)
     if persist_history:
