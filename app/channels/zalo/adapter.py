@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from app.channels.base import InboundMessage
+from app.channels.formatting import strip_markdown_emphasis
 from app.channels.zalo import client
 from app.channels.zalo.security import ZALO_SIGNATURE_HEADER, verify_zalo_signature
 
@@ -84,4 +85,8 @@ class ZaloAdapter:
         *,
         deadline: float | None = None,
     ) -> None:
-        await client.send_text(recipient_id, text, deadline=deadline)
+        await client.send_text(
+            recipient_id,
+            strip_markdown_emphasis(text),
+            deadline=deadline,
+        )

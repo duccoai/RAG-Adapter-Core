@@ -1,12 +1,15 @@
+import asyncio
 import hashlib
 import json
 import time
 from datetime import datetime, timezone
+from unittest.mock import AsyncMock
 
 import pytest
 from pydantic import SecretStr
 
 from app.channels.base import InboundMessage
+from app.channels.zalo import client as zalo_client
 from app.channels.zalo.adapter import ZaloAdapter
 from app.core.config import settings
 from app.channels.zalo.security import ZALO_SIGNATURE_HEADER
@@ -210,6 +213,19 @@ def test_parse_update_returns_text_none_for_non_text_content(adapter, message_fi
     assert message.text is None
     assert message.message_id == "msg-1"
     assert message.sender_id == "user-1"
+
+
+def test_send_text_strips_markdown_emphasis(adapter, monkeypatch):
+    send_text = AsyncMock()
+    monkeypatch.setattr(zalo_client, "send_text", send_text)
+
+    asyncio.run(adapter.send_text("user-1", "**a**\n# Tiêu đề"))
+
+    send_text.assert_awaited_once_with(
+        "user-1",
+        "a\nTiêu đề",
+        deadline=None,
+    )
 
 
 def test_parse_update_returns_none_when_sender_missing(adapter):

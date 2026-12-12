@@ -125,6 +125,19 @@ def test_parse_update_ignores_invalid_json(adapter):
     assert adapter.parse_update(b"{invalid-json") is None
 
 
+def test_send_text_strips_markdown_emphasis(adapter, monkeypatch):
+    send_message = AsyncMock()
+    monkeypatch.setattr(telegram_client, "send_message", send_message)
+
+    asyncio.run(adapter.send_text("5678", "**a**\n# Tiêu đề"))
+
+    send_message.assert_awaited_once_with(
+        "5678",
+        "a\nTiêu đề",
+        deadline=None,
+    )
+
+
 def test_inbound_dedup_uses_telegram_update_id(adapter, monkeypatch):
     message = adapter.parse_update(_raw(_update(update_id=8765)))
     assert message is not None

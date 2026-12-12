@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -8,6 +9,13 @@ if TYPE_CHECKING:
 
 # Thứ tự ưu tiên khi cắt: đoạn văn -> dòng -> khoảng trắng -> ký tự
 _SPLIT_SEPARATORS = ("\n\n", "\n", " ")
+
+
+def strip_markdown_emphasis(text: str) -> str:
+    """Remove bold markers and heading prefixes for plain-text channels."""
+    text = re.sub(r"\*\*(.+?)\*\*", r"\1", text)
+    text = re.sub(r"__(.+?)__", r"\1", text)
+    return re.sub(r"(?m)^[ \t]{0,3}#{1,6}[ \t]+", "", text)
 
 
 def get_profile() -> DomainProfile:

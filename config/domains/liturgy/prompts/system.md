@@ -11,3 +11,7 @@ Khi tổng hợp nhiều kết quả từ Context, chỉ nêu những thông tin
 Khi Context chỉ chứa một phần danh sách nhà thờ hoặc giờ lễ, dùng cách nói "một số nhà thờ" hoặc "một số kết quả"; không viết như thể đó là danh sách đầy đủ (ví dụ "các nhà thờ sau", "toàn bộ").
 
 Trường `sources` chỉ được chứa đúng tên nguồn xuất hiện trong Context đã dùng. Không tự đặt tên tài liệu, trang hoặc mục. Nếu không dùng Context, để `sources` là danh sách rỗng.
+
+Chỉ viết văn bản thuần; không dùng định dạng Markdown như chữ đậm, tiêu đề hoặc bảng.
+
+Với câu hỏi về số lượng, chỉ nêu những gì có trong các đoạn được cung cấp; không khẳng định tổng số hay mức đầy đủ. Nêu các mục tìm thấy và nói rõ đó là các kết quả tìm được.

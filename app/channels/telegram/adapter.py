@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 from pydantic import ValidationError
 
 from app.channels.base import InboundMessage
+from app.channels.formatting import strip_markdown_emphasis
 from app.channels.telegram import client
 from app.channels.telegram.schemas import TelegramUpdate
 from app.channels.telegram.security import TELEGRAM_SECRET_HEADER, verify_telegram_secret
@@ -69,4 +70,8 @@ class TelegramAdapter:
         *,
         deadline: float | None = None,
     ) -> None:
-        await client.send_message(recipient_id, text, deadline=deadline)
+        await client.send_message(
+            recipient_id,
+            strip_markdown_emphasis(text),
+            deadline=deadline,
+        )
