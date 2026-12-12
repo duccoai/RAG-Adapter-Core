@@ -22,6 +22,7 @@ REAL_DOMAIN_ROOT = Path(__file__).resolve().parents[1] / "config" / "domains"
 def _build_domain_root(tmp_path: Path, thresholds: dict[str, float]) -> Path:
     """Sao chép profile thật rồi đặt ngưỡng riêng cho từng miền để kiểm tra việc đổi profile."""
     root = tmp_path / "domains"
+    shutil.copytree(REAL_DOMAIN_ROOT.parent / "defaults", tmp_path / "defaults")
     for name, threshold in thresholds.items():
         target_dir = root / name
         shutil.copytree(REAL_DOMAIN_ROOT / name, target_dir)
@@ -309,6 +310,47 @@ def test_metrics_at_threshold_counts_refusals_and_hits():
     assert high.false_refusal_rate == pytest.approx(1 / 3)
 
 
+def test_metrics_at_margin_groups_notice_rates_by_expected_scope():
+    P = sweep.QuestionProbe
+    probes = [
+        P(True, None, ((0.90, True), (0.86, False)), "lookup"),
+        P(True, None, ((0.90, True), (0.70, False)), "listing"),
+        P(True, None, ((0.90, True), (0.88, False)), "count"),
+        P(False, "outside_domain", ((0.90, False), (0.89, False)), "count"),
+    ]
+
+    metrics = sweep.metrics_at_margin(
+        probes,
+        threshold=0.5,
+        top_k=2,
+        margin=0.05,
+    )
+
+    assert metrics.sample_counts == {"lookup": 1, "listing": 1, "count": 1}
+    assert metrics.notice_counts == {"lookup": 1, "listing": 0, "count": 1}
+    assert metrics.notice_rates == {"lookup": 1.0, "listing": 0.0, "count": 1.0}
+
+
+def test_recommend_margin_chooses_largest_margin_meeting_all_rates():
+    def metric(margin, lookup, listing, count):
+        return sweep.ScopeNoticeMetrics(
+            margin=margin,
+            sample_counts={"lookup": 8, "listing": 8, "count": 8},
+            notice_counts={"lookup": 0, "listing": 6, "count": 7},
+            notice_rates={"lookup": lookup, "listing": listing, "count": count},
+        )
+
+    metrics = [
+        metric(0.02, 0.0, 0.75, 0.875),
+        metric(0.05, 0.125, 0.875, 0.875),
+        metric(0.08, 0.25, 1.0, 1.0),
+    ]
+
+    recommended = sweep.recommend_margin(metrics)
+
+    assert recommended is metrics[1]
+
+
 def test_build_thresholds_covers_range_with_step():
     thresholds = sweep.build_thresholds(0.50, 0.85, 0.02)
 
@@ -392,3 +434,39 @@ def test_sweep_main_rejects_non_positive_step(domain_root, monkeypatch, sweep_ru
 
     with pytest.raises(SystemExit):
         sweep.main()
+
+
+def test_sweep_main_margin_sweep_uses_profile_scope_top_k(
+    domain_root, monkeypatch, sweep_run, capsys
+):
+    _use_profile(monkeypatch, "liturgy")
+    rows = [
+        {
+            "question": "q",
+            "answerable": True,
+            "expected_sections": ["A"],
+            "expected_scope": "lookup",
+        }
+    ]
+    monkeypatch.setattr(sweep, "load_dataset", lambda _path: rows)
+
+    async def fake_run_probes(rows, database, top_k):
+        sweep_run["top_k"] = top_k
+        return [
+            sweep.QuestionProbe(
+                True,
+                None,
+                ((0.8, True), (0.79, True)),
+                "lookup",
+            )
+        ], "embedding-model", "test_db"
+
+    monkeypatch.setattr(sweep, "_run_probes", fake_run_probes)
+    monkeypatch.setattr(sys, "argv", ["sweep_threshold.py", "--margin-sweep"])
+
+    sweep.main()
+    output = capsys.readouterr().out
+
+    assert sweep_run["top_k"] == 5
+    assert "0.02" in output and "0.10" in output
+    assert "lookup <=12.5%" in output

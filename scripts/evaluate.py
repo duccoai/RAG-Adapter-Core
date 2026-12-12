@@ -3,7 +3,6 @@ import asyncio
 import json
 import math
 import os
-import re
 import subprocess
 import sys
 import time
@@ -20,15 +19,15 @@ RetrieveFunction = Callable[..., Awaitable[list[dict[str, Any]]]]
 RewriteFunction = Callable[[str, list[dict[str, str]]], Awaitable[str]]
 AnswerFunction = Callable[[str, list[dict[str, str]] | None], Awaitable[str]]
 _POLICY_QUESTION_TYPES = {"listing", "count"}
-_NUMBER_TOKEN_PATTERN = re.compile(
-    r"\d|(?<!\w)(?:một|hai|ba|bốn|tư|năm|sáu|bảy|tám|chín|"
-    r"mười|mươi|trăm|nghìn|ngàn|triệu|tỷ)(?!\w)",
-    flags=re.IGNORECASE,
-)
+_EXPECTED_SCOPE_TYPES = {"lookup", "listing", "count"}
 
 
 def load_dataset(path: Path) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
+    requires_expected_scope = (
+        path.parent.name == "liturgy"
+        and path.stem in {"dev", "test", "Eval_liturgy_seed"}
+    )
     with path.open(encoding="utf-8") as dataset_file:
         for line_number, line in enumerate(dataset_file, start=1):
             if not line.strip():
@@ -50,6 +49,18 @@ def load_dataset(path: Path) -> list[dict[str, Any]]:
             ):
                 raise ValueError(
                     f"{path}:{line_number}: 'question_type' phải là chuỗi không rỗng."
+                )
+            if requires_expected_scope and "expected_scope" not in row:
+                raise ValueError(
+                    f"{path}:{line_number}: thiếu trường 'expected_scope'."
+                )
+            if "expected_scope" in row and (
+                not isinstance(row["expected_scope"], str)
+                or row["expected_scope"] not in _EXPECTED_SCOPE_TYPES
+            ):
+                raise ValueError(
+                    f"{path}:{line_number}: 'expected_scope' phải là một trong "
+                    "lookup, listing, count."
                 )
             if "history" in row:
                 history = row["history"]
@@ -116,6 +127,18 @@ def _matches_expected_section(
     return any(_normalize_section(section) in retrieved_names for section in expected_sections)
 
 
+def _expected_scope(row: dict[str, Any]) -> str | None:
+    scope = row.get("expected_scope")
+    if scope in _EXPECTED_SCOPE_TYPES:
+        return scope
+    question_type = row.get("question_type")
+    return question_type if question_type in _POLICY_QUESTION_TYPES else None
+
+
+def _is_scope_policy_question(row: dict[str, Any]) -> bool:
+    return _expected_scope(row) in {"listing", "count"}
+
+
 async def evaluate_questions(
     rows: Sequence[dict[str, Any]],
     retrieve: RetrieveFunction,
@@ -132,7 +155,7 @@ async def evaluate_questions(
             query = await rewrite_query_fn(query, history)
         matches = (
             []
-            if row.get("question_type") in _POLICY_QUESTION_TYPES
+            if _is_scope_policy_question(row)
             else await retrieve(
                 query=query,
                 top_k=TOP_K,
@@ -152,11 +175,13 @@ async def evaluate_questions(
         ]
         results.append(
             {
+                "question": row["question"],
                 "answerable": row["answerable"],
                 "has_context": bool(matches),
                 "first_relevant_rank": min(relevant_ranks, default=None),
                 "latency_ms": latency_ms,
                 "question_type": row.get("question_type"),
+                "expected_scope": row.get("expected_scope"),
                 "out_of_scope_reason": row.get("out_of_scope_reason"),
                 "generated_answer": generated_answer,
             }
@@ -188,7 +213,7 @@ def summarize_results(
     retrieval_answerable = [
         result
         for result in answerable
-        if result.get("question_type") not in _POLICY_QUESTION_TYPES
+        if not _is_scope_policy_question(result)
     ]
     hits = [
         result
@@ -206,7 +231,7 @@ def summarize_results(
     latencies = [
         result["latency_ms"]
         for result in results
-        if result.get("question_type") not in _POLICY_QUESTION_TYPES
+        if not _is_scope_policy_question(result)
         or result.get("generated_answer") is not None
     ]
 
@@ -384,12 +409,18 @@ def _print_report(
     )
 
 
-def _contains_number(answer: str) -> bool:
-    return _NUMBER_TOKEN_PATTERN.search(answer) is not None
-
-
 def _format_rate(successes: int, total: int) -> str:
     return f"{successes / total:.1%} ({successes}/{total})" if total else "—"
+
+
+def _count_answer_has_scope_caveat(answer: str, listing_notice: str | None) -> bool:
+    normalized_answer = unicodedata.normalize("NFC", answer).casefold()
+    if listing_notice and listing_notice.casefold() in normalized_answer:
+        return True
+    return any(
+        phrase in normalized_answer
+        for phrase in ("một số", "các kết quả tìm được")
+    )
 
 
 def _print_answer_policy_report(
@@ -398,63 +429,106 @@ def _print_answer_policy_report(
     listing_notice: str | None,
 ) -> None:
     rows = []
-    for question_type, label in (("listing", "Liệt kê"), ("count", "Đếm")):
+    for scope, label in (
+        ("lookup", "Lookup"),
+        ("listing", "Listing"),
+        ("count", "Count"),
+    ):
         group = [
             result
             for result in results
-            if result.get("question_type") == question_type
+            if _expected_scope(result) == scope
         ]
-        if not group:
-            continue
+        answerable_group = [
+            result for result in group if result.get("answerable", True)
+        ]
         answers = [
             result["generated_answer"]
-            for result in group
+            for result in answerable_group
             if isinstance(result.get("generated_answer"), str)
         ]
-        if question_type == "listing":
-            notice_rate = (
-                _format_rate(
-                    sum(listing_notice in answer for answer in answers),
-                    len(answers),
-                )
-                if listing_notice and answers
-                else "—"
+        notice_rate = (
+            _format_rate(
+                sum(bool(listing_notice and listing_notice in answer) for answer in answers),
+                len(answers),
             )
-            no_number_rate = "—"
-        else:
-            notice_rate = "—"
-            no_number_rate = (
-                _format_rate(
-                    sum(not _contains_number(answer) for answer in answers),
-                    len(answers),
-                )
-                if answers
-                else "—"
-            )
-        rows.append(
-            (label, str(len(group)), notice_rate, no_number_rate)
+            if answers and len(answers) == len(answerable_group)
+            else "—"
         )
+        if scope == "count":
+            rule_passes = sum(
+                _count_answer_has_scope_caveat(answer, listing_notice)
+                for answer in answers
+            )
+            rule_rate = (
+                _format_rate(rule_passes, len(answers))
+                if answers and len(answers) == len(answerable_group)
+                else "—"
+            )
+            manual_review = (
+                f"{len(answers) - rule_passes}/{len(answers)}"
+                if answers and len(answers) == len(answerable_group)
+                else "—"
+            )
+        else:
+            rule_rate = "—"
+            manual_review = "—"
+        if group:
+            rows.append(
+                (
+                    label,
+                    f"{len(answerable_group)}/{len(group)}",
+                    notice_rate,
+                    rule_rate,
+                    manual_review,
+                )
+            )
 
     if not rows:
         return
     labels = (
-        "Nhóm câu hỏi",
-        "Số mẫu",
-        "Có thông báo giới hạn",
-        "Không có con số",
+        "Expected scope",
+        "Mẫu (trả lời được/tổng)",
+        "Có thông báo",
+        "Count rule đạt",
+        "Count cần chấm tay",
     )
     widths = [
         max(len(labels[index]), *(len(row[index]) for row in rows))
         for index in range(len(labels))
     ]
     border = "+-" + "-+-".join("-" * width for width in widths) + "-+"
-    print("\nĐánh giá đầu ra câu trả lời:")
+    print("\nTỷ lệ thông báo theo expected_scope:")
     print(border)
     print("| " + " | ".join(label.ljust(widths[i]) for i, label in enumerate(labels)) + " |")
     print(border)
     for row in rows:
         print("| " + " | ".join(value.ljust(widths[i]) for i, value in enumerate(row)) + " |")
     print(border)
+    print(
+        "Tỷ lệ thông báo chỉ tính mẫu trả lời được; lookup mục tiêu gần 0%, "
+        "listing/count mục tiêu cao."
+    )
+    print(
+        "Count rule đạt khi câu trả lời có 'một số', 'các kết quả tìm được' "
+        "hoặc thông báo giới hạn; các câu còn lại cần chấm thủ công."
+    )
+    manual_count_results = [
+        result
+        for result in results
+        if _expected_scope(result) == "count"
+        and result.get("answerable", True)
+        and isinstance(result.get("generated_answer"), str)
+        and not _count_answer_has_scope_caveat(
+            result["generated_answer"],
+            listing_notice,
+        )
+    ]
+    if manual_count_results:
+        print("Count cần chấm thủ công (không tự động kết luận đúng/sai):")
+        for result in manual_count_results:
+            question = result.get("question", "(không có câu hỏi)")
+            print(f"- {question}: {result['generated_answer']}")
 
 
 def configure_local_database(database: str | None) -> None:

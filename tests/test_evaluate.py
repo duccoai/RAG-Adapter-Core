@@ -1,8 +1,10 @@
 import asyncio
 from datetime import datetime, timezone
 
+import pytest
+
 from scripts.evaluate import (
-    _contains_number,
+    _count_answer_has_scope_caveat,
     _dataset_path,
     _matches_expected_section,
     _percentile,
@@ -19,6 +21,34 @@ def test_dataset_path_uses_domain_profile():
     assert _dataset_path("test", "liturgy").as_posix().endswith(
         "eval/liturgy/test.jsonl"
     )
+
+
+def test_load_dataset_rejects_invalid_expected_scope(tmp_path):
+    path = tmp_path / "invalid.jsonl"
+    path.write_text(
+        '{"question":"q","answerable":true,"expected_sections":["Section"],'
+        '"expected_scope":"other"}\n',
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="expected_scope"):
+        from scripts.evaluate import load_dataset
+
+        load_dataset(path)
+
+
+def test_load_liturgy_split_requires_expected_scope(tmp_path):
+    path = tmp_path / "liturgy" / "dev.jsonl"
+    path.parent.mkdir()
+    path.write_text(
+        '{"question":"q","answerable":true,"expected_sections":["Section"]}\n',
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="expected_scope"):
+        from scripts.evaluate import load_dataset
+
+        load_dataset(path)
 
 
 def test_matches_expected_document_section_from_headers():
@@ -131,12 +161,33 @@ def test_policy_question_types_use_answer_metrics_not_primary_hit_at_3():
     assert summary["false_refusal_rate"] == 0.0
 
 
-def test_answer_output_rates_report_counts_notice_refusals_and_numbers(capsys):
+def test_answer_output_reports_scope_notice_and_count_rule_rates(capsys):
     results = [
-        {"question_type": "listing", "generated_answer": "Danh sách. Lưu ý giới hạn."},
-        {"question_type": "listing", "generated_answer": "Danh sách."},
-        {"question_type": "count", "generated_answer": "Mình không thể đếm."},
-        {"question_type": "count", "generated_answer": "Có 3 nhà thờ."},
+        {
+            "expected_scope": "lookup",
+            "answerable": True,
+            "generated_answer": "Giờ lễ tại nhà thờ.",
+        },
+        {
+            "expected_scope": "listing",
+            "answerable": True,
+            "generated_answer": "Danh sách. Lưu ý giới hạn.",
+        },
+        {
+            "expected_scope": "listing",
+            "answerable": True,
+            "generated_answer": "Danh sách.",
+        },
+        {
+            "expected_scope": "count",
+            "answerable": True,
+            "generated_answer": "Có một số kết quả tìm được trong tài liệu.",
+        },
+        {
+            "expected_scope": "count",
+            "answerable": True,
+            "generated_answer": "Có 3 nhà thờ.",
+        },
     ]
 
     _print_answer_policy_report(
@@ -145,12 +196,21 @@ def test_answer_output_rates_report_counts_notice_refusals_and_numbers(capsys):
     )
     output = capsys.readouterr().out
 
-    assert "Liệt kê" in output and "2" in output
-    assert "Đếm" in output
+    assert "Lookup" in output
+    assert "Listing" in output
+    assert "Count" in output
     assert output.count("50.0% (1/2)") == 2
-    assert "Từ chối đếm" not in output
-    assert not _contains_number("Mình không thể đếm.")
-    assert _contains_number("Có ba nhà thờ.")
+    assert "1/2" in output
+    assert "Count cần chấm thủ công" in output
+    assert _count_answer_has_scope_caveat(
+        "Có một số kết quả tìm được.",
+        "Lưu ý giới hạn.",
+    )
+    assert _count_answer_has_scope_caveat(
+        "Có 3 nhà thờ.",
+        "Có 3 nhà thờ.",
+    )
+    assert not _count_answer_has_scope_caveat("Có 3 nhà thờ.", "Lưu ý giới hạn.")
 
 
 def test_evaluate_collects_answers_without_primary_retrieval_for_policy_groups():
@@ -240,14 +300,25 @@ def test_multiturn_dataset_has_histories_and_expected_sections():
     assert all("expected_sections" in row for row in rows)
 
 
-def test_liturgy_dev_and_test_have_listing_and_count_question_types():
+def test_liturgy_scope_datasets_have_valid_labels_and_minimum_policy_samples():
+    from collections import Counter
+
     from scripts.evaluate import load_dataset
 
-    for split in ("dev", "test"):
+    for split in ("dev", "test", "Eval_liturgy_seed"):
         rows = load_dataset(_dataset_path(split, "liturgy"))
-        question_types = {row.get("question_type") for row in rows}
+        counts = Counter(row["expected_scope"] for row in rows)
 
-        assert {"listing", "count"} <= question_types
+        assert set(counts) == {"lookup", "listing", "count"}
+        assert counts["listing"] >= 8
+        assert counts["count"] >= 8
+
+        if split in {"dev", "test"}:
+            answerable_counts = Counter(
+                row["expected_scope"] for row in rows if row["answerable"]
+            )
+            assert answerable_counts["listing"] >= 8
+            assert answerable_counts["count"] >= 8
 
 
 def test_group_report_separates_out_of_scope_reasons_and_aggregation(capsys):
@@ -369,5 +440,5 @@ def test_report_includes_run_metadata_and_threshold(capsys):
     assert "eval/medical/test.jsonl" in output
     assert "0.420" in output
     assert "Độ trễ p95" in output
-    assert "Đánh giá đầu ra câu trả lời" in output
+    assert "Tỷ lệ thông báo theo expected_scope" in output
     assert "100.0% (1/1)" in output

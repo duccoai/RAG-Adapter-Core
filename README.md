@@ -22,10 +22,11 @@ Tài liệu nạp vào hệ thống là PDF bất kỳ. Repo đi kèm một tài
 
 Với profile phụng vụ, câu trả lời dựa trên các đoạn tài liệu được truy xuất, không phải phép rà soát hay thống kê toàn bộ PDF:
 
-- **Top-k là số đoạn tối đa được lấy để làm ngữ cảnh**, không phải số nhà thờ hoặc số giờ lễ được đảm bảo trả về. Câu hỏi thông thường dùng top-k mặc định là 3; câu hỏi liệt kê dùng top-k được cấu hình là 5.
-- Vì chỉ dùng một số đoạn gần nhất, kết quả liệt kê có thể chưa đầy đủ. Bot sẽ kèm thông báo rằng danh sách có thể chưa đầy đủ; không nên xem câu trả lời là danh sách tổng hợp toàn tài liệu.
-- Bot không đếm chính xác tổng số mục trên toàn bộ tài liệu. Với yêu cầu đếm, bot sẽ từ chối đưa ra con số thay vì suy đoán từ các đoạn đã truy xuất.
-- Để tra cứu hữu ích hơn, hãy hỏi theo một khu vực cụ thể hoặc về một nhà thờ cụ thể, chẳng hạn: “Các nhà thờ ở Quận 1 có những giờ lễ Chúa Nhật nào?” Tránh hỏi tổng số nhà thờ/giờ lễ trên toàn tài liệu.
+- **Top-k là số đoạn tối đa được lấy để làm ngữ cảnh**, không phải số nhà thờ hoặc số giờ lễ được đảm bảo trả về. Với profile liturgy, top-k mặc định là 5.
+- Thông báo giới hạn chỉ được gắn khi đã lấy đủ top-k đoạn và độ trải điểm similarity nằm trong `truncation_margin` (mặc định khởi đầu `0.05`). Đây là heuristic, không bảo đảm danh sách đầy đủ.
+- Với câu hỏi số lượng, câu trả lời chỉ nên nêu các mục tìm thấy và nói rõ đó là kết quả truy xuất; không khẳng định tổng số hay mức đầy đủ.
+- Chạy `python scripts/sweep_threshold.py --margin-sweep` trên tập dev để đo tỷ lệ thông báo theo `expected_scope`: lookup cần gần 0%, listing/count cần cao. Chỉ cập nhật margin khi một giá trị đạt các tiêu chí đo đã nêu; lần chạy hiện tại chưa tìm được giá trị đạt đồng thời các tiêu chí này ở threshold `0.64`.
+- Để tra cứu hữu ích hơn, hãy hỏi theo một khu vực cụ thể hoặc về một nhà thờ cụ thể, chẳng hạn: “Các nhà thờ ở Quận 1 có những giờ lễ Chúa Nhật nào?”
 
 Các giới hạn này được cấu hình theo profile phụng vụ; top-k của câu hỏi liệt kê có thể được điều chỉnh trong cấu hình profile.
 

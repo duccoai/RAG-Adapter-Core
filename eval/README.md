@@ -24,12 +24,22 @@ python scripts/evaluate.py --split test --threshold 0.5
 
 The script defaults to the hold-out `test` split and calls
 `retrieve_contexts` with `top_k=3`. Hit@3 and MRR are calculated only for
-ordinary retrieval questions; liturgy rows typed `listing` and `count` are
-evaluated separately for answer behavior. Their sample counts always appear in
-the report. To measure answer outputs too, pass `--evaluate-answers`; the report
-then includes listing limit-notice rate, count-refusal rate, and count answers
-without numbers. This mode runs the answer pipeline in addition to retrieval,
-so it adds retrieval and LLM work and includes answer generation in latency.
+ordinary retrieval questions; liturgy scope groups use `expected_scope` values
+`lookup`, `listing`, and `count`. To measure generated answer notices, pass
+`--evaluate-answers`; it reports sample counts and notice rates per group. The
+count rule accepts answers mentioning “một số”, “các kết quả tìm được”, or the
+configured notice; all other count answers are shown for manual review. This
+mode runs the answer pipeline in addition to retrieval, so it adds retrieval
+and LLM work.
+
+To compare the notice heuristic against Dev retrieval scores, run
+`python scripts/sweep_threshold.py --margin-sweep` with the liturgy profile.
+It tests margins `0.02`, `0.03`, `0.05`, `0.08`, and `0.10` using the active
+similarity threshold and top-k. A recommendation requires lookup notice rate
+at or below 12.5%, listing/count rates at or above 75%, and at least eight
+answerable examples in each policy group. The current Dev run at threshold
+`0.64` has no value meeting all targets, so `0.05` remains an initial default,
+not a measured selection.
 `--threshold` accepts cosine-similarity values from -1 to 1 and defaults to the
 active profile's threshold.
 

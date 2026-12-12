@@ -160,11 +160,11 @@ main index. The ingestion command rejects `--database` when it matches the
 database configured in `.env`. After choosing a chunk size on Dev, evaluate the
 selected configuration on Test once.
 
-### Answer-policy evaluation for liturgy
+### Scope evaluation for liturgy
 
-The liturgy Dev and Test sets label policy-specific examples with
-`question_type: "listing"` and `question_type: "count"`. To evaluate the
-returned answers as well as retrieval, run:
+The liturgy Dev and Test sets classify every row with
+`expected_scope: "lookup"`, `"listing"`, or `"count"`. To evaluate generated
+answers as well as retrieval, run:
 
 ```powershell
 $env:DOMAIN_PROFILE = "liturgy"
@@ -172,13 +172,27 @@ python scripts/evaluate.py --split dev --evaluate-answers
 python scripts/evaluate.py --split test --evaluate-answers
 ```
 
-`--evaluate-answers` calls the full answer pipeline in addition to the retrieval
-evaluation, so it performs another retrieval and can incur LLM costs. The
-answer-policy table reports each group's sample count, listing answers
-containing the configured limit notice, count answers containing the configured
-count-refusal message, and count answers with no Arabic digits or Vietnamese
-number words. Without this flag the report still shows group sample counts,
-while answer-output rates are unavailable.
+`--evaluate-answers` calls the full answer pipeline in addition to retrieval,
+so it performs additional retrieval and LLM work. The report shows the number
+of answerable/total samples and notice rate for each expected scope. For count
+answers, a simple rule passes when the answer says “một số”, “các kết quả tìm
+được”, or includes the configured notice. Answers that do not pass are printed
+for manual review; the heuristic does not label them incorrect.
+
+To compare the configured `truncation_margin` against the retrieval scores on
+Dev, run:
+
+```powershell
+$env:DOMAIN_PROFILE = "liturgy"
+python scripts/sweep_threshold.py --margin-sweep
+```
+
+The sweep uses the profile's current similarity threshold and top-k, and tests
+`0.02`, `0.03`, `0.05`, `0.08`, and `0.10`. A recommendation requires lookup
+notice rate at or below 12.5%, listing/count rates at or above 75%, and at least
+8 answerable samples in each policy group. The current Dev run at threshold
+`0.64` found no value meeting all three targets; `0.05` remains the initial
+default, not a measured selection.
 
 ## Metrics
 
@@ -198,12 +212,12 @@ while answer-output rates are unavailable.
   policy-specific questions as well.
 - **Out-of-scope subgroup refusal rates**: reported separately for
   `outside_domain` and `missing_church`, using each group's no-context ratio.
-- **Listing notice rate** (with `--evaluate-answers`): listing answers
-  containing the profile's configured limit notice divided by listing samples.
-- **Count refusal rate** (with `--evaluate-answers`): count answers containing
-  the profile's configured refusal message divided by count samples.
-- **Count no-number rate** (with `--evaluate-answers`): count answers without
-  Arabic digits or Vietnamese number words divided by count samples.
+- **Scope notice rate** (with `--evaluate-answers`): answerable answers
+  containing the configured notice divided by answerable samples in each
+  `expected_scope` group.
+- **Count rule rate** (with `--evaluate-answers`): count answers passing the
+  simple scope-caveat check divided by count answers; remaining answers require
+  manual review.
 
 Correct-refusal metrics measure the retrieval stage's empty/non-empty context
 outcome. The count refusal rate separately checks the generated answer against
