@@ -62,6 +62,7 @@ class ScopeLimitsConfig(BaseModel):
 
     list_notice: str = Field(min_length=1)
     default_top_k: int = Field(gt=0, strict=True)
+    truncation_margin: float = Field(default=0.05, gt=0, le=1)
 
     @field_validator("list_notice")
     @classmethod

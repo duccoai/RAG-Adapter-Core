@@ -1,2 +1,3 @@
 list_notice: "Tôi chỉ truy xuất được một số kết quả liên quan; thông tin có thể chưa đầy đủ."
 default_top_k: 5
+truncation_margin: 0.05

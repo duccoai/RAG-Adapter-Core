@@ -619,9 +619,21 @@ async def answer_query(
         matches=matches,
     )
     result.notices = []
-    if profile.scope_limits is not None and len(matches) >= top_k:
-        return _attach_retrieval_limit_notice(
-            result,
-            notice=profile.scope_limits.list_notice,
+    if profile.scope_limits is not None:
+        similarities = [match["similarity"] for match in matches]
+        spread = max(similarities) - min(similarities)
+        margin = profile.scope_limits.truncation_margin
+        attached = len(matches) >= top_k and spread <= margin
+        logger.info(
+            "scope notice: n=%d spread=%.3f margin=%.3f attached=%s",
+            len(matches),
+            spread,
+            margin,
+            attached,
         )
+        if attached:
+            return _attach_retrieval_limit_notice(
+                result,
+                notice=profile.scope_limits.list_notice,
+            )
     return result

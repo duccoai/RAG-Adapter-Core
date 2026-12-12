@@ -1,4 +1,5 @@
 import asyncio
+import logging
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
@@ -61,7 +62,8 @@ def test_count_question_uses_normal_retrieval_and_generation(liturgy_profile):
     assert result.answer == "Có nhà thờ A trong tài liệu."
 
 
-def test_retrieval_limit_uses_default_top_k_and_one_fixed_notice(liturgy_profile):
+def test_retrieval_limit_attaches_one_notice_for_close_scores(liturgy_profile, caplog):
+    caplog.set_level(logging.INFO, logger="app.services.rag_engine")
     notice = liturgy_profile.scope_limits.list_notice
     matches = [
         {
@@ -94,6 +96,10 @@ def test_retrieval_limit_uses_default_top_k_and_one_fixed_notice(liturgy_profile
     assert result.answer.count(notice) == 0
     assert result.notices == [notice]
     assert result.notices.count(notice) == 1
+    assert (
+        "scope notice: n=5 spread=0.000 margin=0.050 attached=True"
+        in caplog.text
+    )
 
 
 def test_retrieval_limit_notice_is_omitted_below_top_k(liturgy_profile):
@@ -120,6 +126,35 @@ def test_retrieval_limit_notice_is_omitted_below_top_k(liturgy_profile):
     ):
         result = asyncio.run(rag_engine.answer_query("Thông tin nhà thờ"))
 
+    assert result.notices == []
+
+
+def test_retrieval_limit_notice_is_omitted_for_wide_score_spread(liturgy_profile):
+    matches = [
+        {
+            "content": "Giờ lễ",
+            "similarity": score,
+            "metadata": {"source": "liturgy.pdf"},
+        }
+        for score in (0.99, 0.96, 0.88, 0.82, 0.1)
+    ]
+    with (
+        patch.object(
+            rag_engine,
+            "retrieve_contexts",
+            new_callable=AsyncMock,
+            return_value=matches,
+        ),
+        patch.object(
+            rag_engine,
+            "generate_answer",
+            new_callable=AsyncMock,
+            return_value=AnswerBase(answer="Thông tin truy xuất được."),
+        ),
+    ):
+        result = asyncio.run(rag_engine.answer_query("Thông tin nhà thờ"))
+
+    assert len(matches) == liturgy_profile.scope_limits.default_top_k
     assert result.notices == []
 
 

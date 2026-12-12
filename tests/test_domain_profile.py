@@ -22,6 +22,7 @@ def profile_config(tmp_path, monkeypatch):
             {
                 "list_notice": "Default notice",
                 "default_top_k": 5,
+                "truncation_margin": 0.05,
             }
         ),
         encoding="utf-8",
@@ -104,6 +105,7 @@ def test_get_profile_reads_scope_limits(profile_config):
 
     assert profile.scope_limits.default_top_k == 5
     assert profile.scope_limits.list_notice == "Default notice"
+    assert profile.scope_limits.truncation_margin == 0.05
 
 
 def test_profile_scope_limits_override_shared_defaults(profile_config):
@@ -112,6 +114,7 @@ def test_profile_scope_limits_override_shared_defaults(profile_config):
         scope_limits={
             "list_notice": "Profile notice",
             "default_top_k": 8,
+            "truncation_margin": 0.1,
         }
     )
 
@@ -119,6 +122,7 @@ def test_profile_scope_limits_override_shared_defaults(profile_config):
 
     assert profile.scope_limits.list_notice == "Profile notice"
     assert profile.scope_limits.default_top_k == 8
+    assert profile.scope_limits.truncation_margin == 0.1
 
 
 @pytest.mark.parametrize(
@@ -129,6 +133,12 @@ def test_profile_scope_limits_override_shared_defaults(profile_config):
         },
         {
             "list_topk": 5,
+        },
+        {
+            "truncation_margin": 0,
+        },
+        {
+            "truncation_margin": 1.01,
         },
     ],
 )
