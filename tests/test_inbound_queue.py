@@ -9,7 +9,7 @@ import pytest
 from app.channels.base import InboundMessage
 from app.core.config import settings
 from app.core.exceptions import AppBaseException
-from app.schemas.medical import MedicalResponseSchema
+from app.domain.schema_factory import get_answer_model
 from app.services import chat_memory_service, inbound_queue
 
 
@@ -84,7 +84,7 @@ def test_queue_failure_is_not_treated_as_success(monkeypatch):
 def test_answer_can_defer_history_persistence(monkeypatch):
     append = AsyncMock()
     rag = AsyncMock(
-        return_value=MedicalResponseSchema(
+        return_value=get_answer_model()(
             answer="A sufficiently long answer.",
             sources=[],
         )

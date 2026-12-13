@@ -11,7 +11,7 @@ from app.channels.base import InboundMessage
 from app.core.config import settings
 from app.core.exceptions import AppBaseException
 from app.db.chat_history_store import ChatHistoryPersistenceError
-from app.schemas.medical import MedicalResponseSchema
+from app.domain.schema_factory import get_answer_model
 from app.services import chat_memory, inbound_dispatcher
 from app import worker
 from app.worker import process_message, read_next_message
@@ -92,7 +92,7 @@ def _patch_adapter(monkeypatch, adapter):
 
 def test_temporary_failure_stays_pending_then_retries_successfully(monkeypatch):
     redis = FakeRedis()
-    answer_result = MedicalResponseSchema(
+    answer_result = get_answer_model()(
         answer="A sufficiently long answer.",
         sources=[],
         disclaimer="",
@@ -175,7 +175,7 @@ def test_retry_limit_moves_message_to_dead_letter_and_acks(monkeypatch):
 def test_retry_resumes_from_saved_chunk_without_regenerating_answer(monkeypatch):
     redis = FakeRedis()
     answer = AsyncMock(
-        return_value=MedicalResponseSchema(
+        return_value=get_answer_model()(
             answer="abcdefghijABCDEFGHIJ",
             sources=[],
             disclaimer="",
@@ -224,7 +224,7 @@ def test_non_retryable_send_timeout_dead_letters_with_last_confirmed_checkpoint(
 ):
     redis = FakeRedis()
     answer = AsyncMock(
-        return_value=MedicalResponseSchema(
+        return_value=get_answer_model()(
             answer="abcdefghijABCDEFGHIJ",
             sources=[],
             disclaimer="",
@@ -272,7 +272,7 @@ def test_non_retryable_send_timeout_dead_letters_with_last_confirmed_checkpoint(
 def test_database_retry_does_not_resend_answer_to_user(monkeypatch, caplog):
     redis = FakeRedis()
     answer = AsyncMock(
-        return_value=MedicalResponseSchema(
+        return_value=get_answer_model()(
             answer="A sufficiently long answer.",
             sources=[],
             disclaimer="",

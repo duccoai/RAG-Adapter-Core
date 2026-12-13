@@ -9,14 +9,14 @@ from app.core.config import settings
 from app.channels.formatting import result_to_text
 from app.domain import profile as profile_module
 from app.domain.profile import get_profile
+from app.domain.schema_factory import get_answer_model
 from app.schemas.answer import AnswerBase
-from app.schemas.medical import MedicalResponseSchema
 from app.services.zalo_message import (
     format_zalo_reply,
     split_text,
 )
 
-def _result(**overrides) -> MedicalResponseSchema:
+def _result(**overrides) -> AnswerBase:
     data = {
         "answer": "Nghỉ ngơi, uống đủ nước và theo dõi nhiệt độ.",
         "recommended_dosage": None,
@@ -24,7 +24,7 @@ def _result(**overrides) -> MedicalResponseSchema:
         "urgency_flag": False,
     }
     data.update(overrides)
-    return MedicalResponseSchema(**data)
+    return get_answer_model()(**data)
 
 
 # ---------------------------------------------------------------------------

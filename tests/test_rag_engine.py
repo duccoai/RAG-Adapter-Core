@@ -8,9 +8,8 @@ from google.genai import errors
 
 from app.core.exceptions import NonRetryableError, TransientServiceException
 from app.domain.profile import get_profile
-from app.domain.schema_factory import build_answer_model
+from app.domain.schema_factory import build_answer_model, get_answer_model
 from app.schemas.answer import AnswerBase
-from app.schemas.medical import MedicalResponseSchema
 from app.services import embedding, rag_engine
 
 
@@ -21,7 +20,7 @@ def test_call_gemini_validates_parsed_from_another_schema(parsed_kind):
         "answer": "Nên nghỉ ngơi và uống đủ nước, hỏi ý kiến bác sĩ nếu triệu chứng kéo dài."
     }
     if parsed_kind == "stale_model":
-        parsed = MedicalResponseSchema(**parsed_data)
+        parsed = get_answer_model()(**parsed_data)
     elif parsed_kind == "base_model":
         parsed = AnswerBase(**parsed_data)
     else:
@@ -48,7 +47,7 @@ def _api_error(code: int) -> errors.APIError:
 
 def _ok_response() -> MagicMock:
     response = MagicMock()
-    response.parsed = MedicalResponseSchema(
+    response.parsed = get_answer_model()(
         answer="Nên nghỉ ngơi và uống đủ nước, hỏi ý kiến bác sĩ nếu triệu chứng kéo dài.",
         recommended_dosage=None,
         sources=["tài liệu test"],

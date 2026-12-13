@@ -2,7 +2,7 @@ import asyncio
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from app.domain.profile import get_profile
-from app.schemas.medical import MedicalResponseSchema
+from app.domain.schema_factory import get_answer_model
 from app.services import rag_engine
 
 
@@ -25,7 +25,7 @@ def _match(
 
 def _response_with_sources(sources: list[str], answer: str | None = None) -> MagicMock:
     response = MagicMock()
-    response.parsed = MedicalResponseSchema(
+    response.parsed = get_answer_model()(
         answer=answer
         or "Nên nghỉ ngơi và uống đủ nước, hỏi ý kiến bác sĩ nếu triệu chứng kéo dài.",
         recommended_dosage=None,

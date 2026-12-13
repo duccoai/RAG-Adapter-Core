@@ -7,7 +7,8 @@ import pytest
 from app.core.config import settings
 from app.db import redis_cache
 from app.db.redis_cache import close_redis, get_redis
-from app.schemas.medical import MedicalResponseSchema
+from app.domain.schema_factory import get_answer_model
+from app.schemas.answer import AnswerBase
 from app.services import chat_memory, chat_memory_service, rag_engine
 from app.services.chat_memory import append_turn, clear_history, load_history
 from app.services.chat_memory_service import answer_with_memory
@@ -40,8 +41,12 @@ async def _keys(pattern: str) -> list[str]:
     return [key async for key in get_redis().scan_iter(match=f"{TEST_PREFIX}:{pattern}")]
 
 
-def _answer(sources: list[str] | None = None, urgency: bool = False, text: str = "Nghỉ ngơi và uống đủ nước.") -> MedicalResponseSchema:
-    return MedicalResponseSchema(
+def _answer(
+    sources: list[str] | None = None,
+    urgency: bool = False,
+    text: str = "Nghỉ ngơi và uống đủ nước.",
+) -> AnswerBase:
+    return get_answer_model()(
         answer=text,
         recommended_dosage=None,
         sources=sources or [],

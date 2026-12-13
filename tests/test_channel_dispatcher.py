@@ -7,7 +7,7 @@ import pytest
 
 from app.channels.base import InboundMessage
 from app.channels.messages import HINT_TEXT
-from app.schemas.medical import MedicalResponseSchema
+from app.domain.schema_factory import get_answer_model
 from app.services import inbound_dispatcher
 
 
@@ -102,7 +102,7 @@ def test_send_failure_propagates(monkeypatch):
         inbound_dispatcher,
         "answer_with_memory",
         AsyncMock(
-            return_value=MedicalResponseSchema(
+            return_value=get_answer_model()(
                 answer="valid answer",
                 sources=[],
                 disclaimer="",

@@ -14,8 +14,7 @@ from app.channels.telegram.adapter import TelegramAdapter
 from app.channels.telegram.security import TELEGRAM_SECRET_HEADER
 from app.core.config import settings
 from app.core.exceptions import AppBaseException, TransientServiceException
-from app.domain.schema_factory import get_disclaimer
-from app.schemas.medical import MedicalResponseSchema
+from app.domain.schema_factory import get_answer_model, get_disclaimer
 from app.services import inbound_dispatcher, inbound_queue
 
 WEBHOOK_SECRET = "telegram-webhook-secret"
@@ -171,7 +170,7 @@ def test_dispatcher_uses_telegram_memory_namespace(adapter, monkeypatch):
     assert message is not None
 
     answer = AsyncMock(
-        return_value=MedicalResponseSchema(
+        return_value=get_answer_model()(
             answer="Keep a consistent bedtime and wake time.",
             disclaimer="",
         )
@@ -197,7 +196,7 @@ def test_dispatcher_splits_replies_at_telegram_limit(adapter, monkeypatch):
 
     expected_answer = "A" * 4101
     answer = AsyncMock(
-        return_value=MedicalResponseSchema(answer=expected_answer, disclaimer="")
+        return_value=get_answer_model()(answer=expected_answer, disclaimer="")
     )
     send_text = AsyncMock()
     monkeypatch.setattr(inbound_dispatcher, "get_adapter", lambda _name: adapter)

@@ -6,7 +6,7 @@ import pytest
 from google.genai import errors
 
 from app.core.exceptions import TransientServiceException
-from app.schemas.medical import MedicalResponseSchema
+from app.domain.schema_factory import get_answer_model
 from app.services import rag_engine
 
 
@@ -26,7 +26,7 @@ def _api_error(code: int) -> errors.APIError:
 
 def _ok_response() -> MagicMock:
     response = MagicMock()
-    response.parsed = MedicalResponseSchema(
+    response.parsed = get_answer_model()(
         answer="Nên nghỉ ngơi và uống đủ nước, hỏi ý kiến bác sĩ nếu triệu chứng kéo dài.",
         recommended_dosage=None,
         sources=[],

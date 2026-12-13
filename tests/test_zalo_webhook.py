@@ -18,7 +18,8 @@ from app.channels.registry import initialize_adapters
 from app.core.config import settings
 from app.core.exceptions import AppBaseException, TransientServiceException, app_exception_handler
 from app.channels.zalo.security import ZALO_SIGNATURE_HEADER, verify_zalo_signature
-from app.schemas.medical import MedicalResponseSchema
+from app.domain.schema_factory import get_answer_model
+from app.schemas.answer import AnswerBase
 from app.services import inbound_dispatcher
 from app.channels.zalo import token_store as zalo_token_store
 
@@ -323,8 +324,8 @@ def _use_dispatcher(monkeypatch):
     return adapter
 
 
-def _answer(text: str = "Nghỉ ngơi và uống đủ nước.") -> MedicalResponseSchema:
-    return MedicalResponseSchema(answer=text, sources=[], urgency_flag=False)
+def _answer(text: str = "Nghỉ ngơi và uống đủ nước.") -> AnswerBase:
+    return get_answer_model()(answer=text, sources=[], urgency_flag=False)
 
 
 def test_handler_does_not_claim_event_again(monkeypatch):
