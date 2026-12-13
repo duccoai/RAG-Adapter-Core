@@ -215,18 +215,15 @@ pytest
 
 Có thể chuyển sang miền dữ liệu mới bằng cấu hình, không cần sửa code lõi:
 
-1. Tạo thư mục profile và prompt:
+1. Tạo profile và thư mục PDF bằng script:
 
    ```text
-   config/domains/<ten_mien>/
-   ├── profile.yaml
-   └── prompts/
-       └── system.md
+   python scripts/new_domain.py <ten_mien>
    ```
 
-2. Khai báo `profile.yaml` và viết chỉ dẫn cho miền mới trong `prompts/system.md`. Đặt `prompt_file: prompts/system.md`. Profile cần có `name`, `display_name`, `vector_table`, `emergency`, `messages`, `labels` và `answer_schema`; xem `config/domains/medical/profile.yaml` làm mẫu cấu trúc rồi thay nội dung theo miền mới. Chọn `vector_table` là tên bảng PostgreSQL hợp lệ và riêng cho miền này. `default_category` là tùy chọn; khi được khai báo, ingestion dùng giá trị đó trừ khi chạy với `--category`.
+   Trả lời các câu hỏi để tạo `config/domains/<ten_mien>/` từ mẫu `default`. Sau đó điều chỉnh chỉ dẫn trong prompt nếu miền mới cần quy tắc riêng.
 
-3. Trong `.env`, chọn profile mới:
+2. Trong `.env`, chọn profile mới:
 
    ```dotenv
    DOMAIN_PROFILE=<ten_mien>
@@ -235,7 +232,7 @@ Có thể chuyển sang miền dữ liệu mới bằng cấu hình, không cầ
 
    Thay `<ten_mien>` bằng tên thư mục đã tạo. Để `VECTOR_TABLE_NAME` chưa đặt để hệ thống dùng `vector_table` của profile.
 
-4. Chép PDF vào `data/raw_pdfs/`, rồi từ thư mục gốc dự án và môi trường Python đã cài `requirements.txt`, khởi động PostgreSQL và chạy:
+3. Chép PDF vào `data/raw_pdfs/<ten_mien>/`, rồi từ thư mục gốc dự án và môi trường Python đã cài `requirements.txt`, khởi động PostgreSQL và chạy:
 
    ```powershell
    docker compose up -d db redis
