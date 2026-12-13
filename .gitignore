@@ -18,6 +18,8 @@ venv/
 # IDE
 .vscode/
 .idea/
+.clineignore
+.clinerules
 
 docs/*.md
 !docs/EVALUATION.md

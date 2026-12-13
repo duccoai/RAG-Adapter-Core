@@ -1,1 +1,0 @@
-Always use built-in tools (list_files, read_file, write_to_file) to inspect directories and edit files. NEVER run python -c or terminal commands just to list files or check folder structures.
