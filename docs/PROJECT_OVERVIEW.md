@@ -75,7 +75,7 @@ medical_rag_zalo/
 ├── scripts/ingest_pdfs.py      CLI nạp toàn bộ PDF trong data/raw_pdfs
 ├── tests/                      Test pytest (xem PROJECT_STATUS.md)
 ├── data/raw_pdfs/              Thư mục đầu vào cho script nạp tài liệu
-├── docs/                       Tài liệu kỹ thuật (thư mục này); _audit/ là ghi chú trung gian
+├── docs/                       Tài liệu kỹ thuật (thư mục này)
 ├── docker-compose.yml          Service PostgreSQL+pgvector và Redis
 ├── requirements.txt            Phụ thuộc Python
 ├── .env.example                Mẫu biến môi trường (không chứa giá trị thật)

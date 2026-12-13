@@ -1,7 +1,6 @@
 # Medical RAG Zalo - Trạng thái dự án
 
 > Trạng thái được xác định bằng cách đọc mã nguồn trực tiếp, kèm đường dẫn bằng chứng.
-> Các phát hiện khác với báo cáo `_audit/` được ghi ở mục 5.
 > Nợ kỹ thuật và đề xuất: [TECHNICAL_DEBT.md](./TECHNICAL_DEBT.md).
 
 ---
@@ -69,24 +68,7 @@
 
 ---
 
-## 5. Đối chiếu với báo cáo `_audit/`
-
-Một số điểm trong báo cáo trung gian không khớp với mã nguồn. Bộ tài liệu này dùng thông tin đã xác minh.
-
-| # | Báo cáo | Kết luận sau khi đối chiếu |
-|---|---|---|
-| 1 | `03_database.md`: `chunk_key` là `TEXT (UNIQUE)` | Sai về ràng buộc. Cột nullable, tính duy nhất nằm ở `UNIQUE INDEX` (`pgvector_store.py` dòng 71-80) |
-| 2 | `03_database.md`, `06_integrations.md`: pool đóng khi app tắt | Sai. `close_db_pool()` chỉ được gọi từ `scripts/ingest_pdfs.py` và test. `main.py` không có lifespan hay shutdown hook |
-| 3 | `05_rag_pipeline.md`: `sources` được trích xuất từ metadata chunk | Sai. Trường `sources` do LLM sinh theo schema. Prompt không yêu cầu LLM dẫn đúng metadata, và không có bước kiểm tra |
-| 4 | `05_rag_pipeline.md`: citation có số trang | Chưa đúng. Ingestion không ghi `page`, nhánh đó không chạy bao giờ |
-| 5 | `01_project_structure.md`: "Containerization: Docker" | Chỉ đúng một phần. `docker-compose.yml` có service DB và Redis. `Dockerfile` trống |
-| 6 | `01_project_structure.md`: `.env.example` và `tests/` | Đúng. Cả hai tồn tại |
-| 7 | `02_api.md`: `urgency_flag` "ngưng chat" | Mô tả ý định trong comment của `medical.py`. Code chỉ trả cảnh báo và không chặn hội thoại |
-| 8 | `05_rag_pipeline.md`: schema có 4 trường | Schema có 5 trường, thiếu `disclaimer` trong báo cáo |
-| 9 | `06_integrations.md`: `scripts/ingest_pdfs.py` là worker nền | Không đúng. Đây là script CLI chạy thủ công, không có queue hay worker |
-| 10 | `03_database.md`: "Redis cache chưa tích hợp" | Đúng. Đã kiểm tra: không có import Redis trong mã nguồn |
-
-Các phát hiện khác ngoài báo cáo `_audit/`:
+## 5. Phát hiện khác
 
 - `requirements.txt` được lưu ở định dạng UTF-16 (có khoảng trắng giữa các ký tự khi đọc dạng văn bản). Xem [TECHNICAL_DEBT.md](./TECHNICAL_DEBT.md) mục D-17.
 - `list_models.py` có ký tự `-` thừa ở cuối dòng cuối, nhiều khả năng gây lỗi cú pháp. Chưa chạy để xác minh.
