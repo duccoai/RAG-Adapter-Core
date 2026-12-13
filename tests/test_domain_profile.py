@@ -398,6 +398,24 @@ def test_medical_disclaimer_is_not_an_answer_schema_field(monkeypatch):
 
 
 @pytest.mark.parametrize("reserved_field", ["answer", "sources", "urgency_flag", "notices"])
+def test_default_profile_loads_successfully_from_disk(monkeypatch):
+    domain_root = Path(__file__).resolve().parents[1] / "config" / "domains"
+    monkeypatch.setattr(settings, "DOMAIN_PROFILE", "default")
+    monkeypatch.setattr(settings, "DOMAIN_PROFILE_DIR", str(domain_root))
+    profile_module.get_profile.cache_clear()
+    try:
+        profile = profile_module.get_profile()
+    finally:
+        profile_module.get_profile.cache_clear()
+
+    assert profile.name == "default"
+    assert profile.display_name == "Trợ lý tài liệu"
+    assert profile.vector_table == "default_documents"
+    assert profile.system_instruction.strip()
+    assert "tài liệu" in profile.system_instruction.lower()
+
+
+
 def test_get_profile_rejects_core_answer_fields(profile_config, reserved_field):
     profile_path, _, write_profile = profile_config
     profile_data = yaml.safe_load(profile_path.read_text(encoding="utf-8"))

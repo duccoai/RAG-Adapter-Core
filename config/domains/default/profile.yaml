@@ -1,7 +1,7 @@
 name: default
 display_name: Trợ lý tài liệu
 vector_table: default_documents
-prompt_file: ../../../prompts/system.md
+prompt_file: prompts/system.md
 
 retrieval:
   # Ngưỡng phù hợp phụ thuộc tài liệu; hiệu chỉnh bằng scripts/sweep_threshold.py.
@@ -27,3 +27,4 @@ labels:
 
 answer_schema: {}
 scope_limits: {}
+
