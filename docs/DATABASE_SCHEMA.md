@@ -1,4 +1,4 @@
-# Medical RAG Zalo - Lược đồ cơ sở dữ liệu
+# RAG Adapter Core - Lược đồ cơ sở dữ liệu
 
 > Tài liệu này mô tả schema thực tế được tạo bằng DDL trong `app/db/pgvector_store.py`.
 > Luồng ghi và đọc: [DATA_FLOW.md](./DATA_FLOW.md). Kiến trúc hạ tầng: [SYSTEM_ARCHITECTURE.md](./SYSTEM_ARCHITECTURE.md).

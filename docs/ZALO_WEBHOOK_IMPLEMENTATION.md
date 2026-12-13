@@ -1,4 +1,4 @@
-# Medical RAG Zalo - Hướng dẫn triển khai Zalo OA Webhook
+# RAG Adapter Core - Hướng dẫn triển khai Zalo OA Webhook
 
 Tài liệu này hướng dẫn triển khai nhánh `feat/zalo-webhook` theo kế hoạch trong [TECHNICAL_DEBT.md](./TECHNICAL_DEBT.md) (mục 4). Điều kiện tiên quyết là `chore/config-and-hygiene` và `fix/rag-and-ingestion-reliability` đã gộp vào `main`, và `feat/redis-cache` đã có (webhook dùng memory Redis theo `user_id` của Zalo). Xem [REDIS_MEMORY_IMPLEMENTATION.md](./REDIS_MEMORY_IMPLEMENTATION.md).
 

@@ -1,4 +1,4 @@
-# Medical RAG Zalo - Hướng dẫn triển khai Redis Memory
+# RAG Adapter Core - Hướng dẫn triển khai Redis Memory
 
 Tài liệu này hướng dẫn triển khai nhánh `feat/redis-cache` theo kế hoạch trong [TECHNICAL_DEBT.md](./TECHNICAL_DEBT.md) (mục 4). Phần cuối có tóm tắt nhanh cho Zalo OA Webhook và Docker/Eval để hình dung phạm vi còn lại.
 

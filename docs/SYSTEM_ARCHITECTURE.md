@@ -1,4 +1,4 @@
-# Medical RAG Zalo - Kiến trúc hệ thống
+# RAG Adapter Core - Kiến trúc hệ thống
 
 > Phạm vi: kiến trúc tổng thể, phân tầng và hạ tầng. Chi tiết luồng xử lý: [DATA_FLOW.md](./DATA_FLOW.md).
 > Chi tiết bảng và index: [DATABASE_SCHEMA.md](./DATABASE_SCHEMA.md). Chi tiết endpoint: [API_DOCUMENTATION.md](./API_DOCUMENTATION.md).

@@ -1,4 +1,4 @@
-# Medical RAG Zalo - Quyết định kỹ thuật
+# RAG Adapter Core - Quyết định kỹ thuật
 
 > Mỗi quyết định gồm: bối cảnh, quyết định đã thực hiện, bằng chứng trong code, và hệ quả.
 > Các điểm yếu phát sinh từ quyết định được chuyển sang [TECHNICAL_DEBT.md](./TECHNICAL_DEBT.md).

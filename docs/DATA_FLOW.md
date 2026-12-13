@@ -1,4 +1,4 @@
-# Medical RAG Zalo - Luồng dữ liệu đầu cuối
+# RAG Adapter Core - Luồng dữ liệu đầu cuối
 
 > Tài liệu này mô tả luồng dữ liệu thực tế trong code. Kiến trúc tổng thể: [SYSTEM_ARCHITECTURE.md](./SYSTEM_ARCHITECTURE.md).
 > Schema bảng: [DATABASE_SCHEMA.md](./DATABASE_SCHEMA.md). Request/response: [API_DOCUMENTATION.md](./API_DOCUMENTATION.md).

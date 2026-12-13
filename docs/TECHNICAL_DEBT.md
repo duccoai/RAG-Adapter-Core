@@ -1,4 +1,4 @@
-# Medical RAG Zalo - Nợ kỹ thuật
+# RAG Adapter Core - Nợ kỹ thuật
 
 > Danh sách điểm nghẽn, phụ thuộc chặt, thiếu sót xử lý lỗi, validation, cấu hình và các việc cần refactor.
 > Quyết định gốc sinh ra các điểm này: [TECHNICAL_DECISIONS.md](./TECHNICAL_DECISIONS.md).

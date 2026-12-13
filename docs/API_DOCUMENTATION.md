@@ -1,4 +1,4 @@
-# Medical RAG Zalo - Tài liệu API
+# RAG Adapter Core - Tài liệu API
 
 > Tài liệu này mô tả các endpoint thực tế trong `app/main.py` và `api/v1/chat.py`.
 > Luồng xử lý phía sau endpoint: [DATA_FLOW.md](./DATA_FLOW.md). Schema bảng: [DATABASE_SCHEMA.md](./DATABASE_SCHEMA.md).

@@ -1,4 +1,4 @@
-# Medical RAG Zalo - Tổng quan dự án
+# RAG Adapter Core - Tổng quan dự án
 
 > Tài liệu này mô tả mục tiêu, công nghệ, cấu trúc thư mục và cách khởi chạy hệ thống.
 > Kiến trúc chi tiết: [SYSTEM_ARCHITECTURE.md](./SYSTEM_ARCHITECTURE.md). Luồng dữ liệu: [DATA_FLOW.md](./DATA_FLOW.md).

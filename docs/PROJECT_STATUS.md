@@ -1,4 +1,4 @@
-# Medical RAG Zalo - Trạng thái dự án
+# RAG Adapter Core - Trạng thái dự án
 
 > Trạng thái được xác định bằng cách đọc mã nguồn trực tiếp, kèm đường dẫn bằng chứng.
 > Nợ kỹ thuật và đề xuất: [TECHNICAL_DEBT.md](./TECHNICAL_DEBT.md).
