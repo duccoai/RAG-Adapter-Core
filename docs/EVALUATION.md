@@ -9,9 +9,10 @@ Baseline requested: **chunk size 600, overlap 100, similarity threshold 0.5**
 Dataset: **`eval/medical/test.jsonl` (20 questions; 15 answerable, 5 out of scope)**
 
 The local PostgreSQL container was healthy. A read-only inventory found one
-source PDF with 913 indexed chunks in `medical_db`. The database does not store
-the chunk-size/overlap settings used when it was populated, so 600/100 is the
-configured ingestion default, not independently verifiable index metadata.
+source PDF with 913 indexed chunks in the database used at the time. The
+database does not store the chunk-size/overlap settings used when it was
+populated, so 600/100 is the configured ingestion default, not independently
+verifiable index metadata.
 
 The baseline command was attempted:
 
@@ -37,8 +38,9 @@ the new solemn-feast (`1.2`) and obligation-day (`1.3`) sections therefore did
 not require any out-of-scope relabeling.
 
 The liturgy PDF was re-ingested with `--strict` into `liturgy_documents` in
-`medical_db`: 53 chunks were inserted and 49 old chunks replaced. No heading
-pattern mismatch was found. Evaluation used the profile threshold **0.64**,
+the database used at the time: 53 chunks were inserted and 49 old chunks
+replaced. No heading pattern mismatch was found. Evaluation used the profile
+threshold **0.64**,
 `gemini-embedding-001`, and the local working tree based on commit `6ccfff5`.
 
 | Split | Run time (+07:00) | Questions | Hit@3 | MRR | Correct refusal | Outside-domain refusal | Missing-church refusal | Aggregation Hit@3 / MRR | False refusal | p50 / p95 |
@@ -66,7 +68,7 @@ during Test; Test completed successfully on retry after the quota window reset.
 
 ### Multi-turn retrieval with query rewrite (2026-12-06)
 
-Ran `eval/liturgy/multiturn.jsonl` against the local `medical_db` liturgy index
+Ran `eval/liturgy/multiturn.jsonl` against the local liturgy index
 using `gemini-embedding-001`, the profile threshold **0.64**, and top-k **3**.
 The dataset has 8 follow-up questions with history: 7 answerable and 1
 missing-church case. Both runs used the working tree based on commit `5d76dd6`.
@@ -101,7 +103,8 @@ Run commands from the repository root with `.env` configured, the local
 PostgreSQL/pgvector container running, and embedding quota available. The
 evaluator reads `DOMAIN_PROFILE` from application settings and loads
 `eval/<DOMAIN_PROFILE>/<split>.jsonl`; it always targets PostgreSQL on
-`localhost`. Threshold tuning uses Dev;
+`localhost`. It uses the database configured by `POSTGRES_DB`, which defaults
+to `rag_db`. Threshold tuning uses Dev;
 keep the Hold-out Test split out of parameter selection.
 
 ### Baseline
@@ -131,7 +134,7 @@ the Hold-out Test once at that value; do not use Test metrics to retune it.
 
 ### Chunk-size sweep (hold overlap 100 and threshold 0.5)
 
-Create a separate database once. Do not point ingestion at `medical_db` for
+Create a separate database once. Do not point ingestion at `rag_db` for
 this sweep:
 
 ```powershell

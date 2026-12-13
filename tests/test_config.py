@@ -25,6 +25,20 @@ def test_vector_table_name_defaults_to_profile(monkeypatch):
     assert settings.vector_table_name == "medical_documents"
 
 
+def test_database_and_domain_profile_defaults(monkeypatch):
+    monkeypatch.delenv("POSTGRES_DB", raising=False)
+    monkeypatch.delenv("DOMAIN_PROFILE", raising=False)
+
+    settings = Settings(
+        _env_file=None,
+        GEMINI_API_KEY="test",
+        POSTGRES_PASSWORD="test",
+    )
+
+    assert settings.POSTGRES_DB == "rag_db"
+    assert settings.DOMAIN_PROFILE == "default"
+
+
 def test_vector_table_name_environment_override(monkeypatch):
     monkeypatch.setenv("VECTOR_TABLE_NAME", "custom_documents")
 

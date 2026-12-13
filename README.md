@@ -255,7 +255,8 @@ Chỉ liệt kê tên biến. Giá trị thật không được ghi vào README 
 |---|---|---|
 | `GEMINI_API_KEY` | Có | API key Google AI Studio |
 | `POSTGRES_PASSWORD` | Có | Mật khẩu PostgreSQL |
-| `POSTGRES_SERVER`, `POSTGRES_PORT`, `POSTGRES_USER`, `POSTGRES_DB` | Không | Kết nối PostgreSQL, có giá trị mặc định |
+| `DOMAIN_PROFILE` | Không | Profile dữ liệu (mặc định `default`) |
+| `POSTGRES_SERVER`, `POSTGRES_PORT`, `POSTGRES_USER`, `POSTGRES_DB` | Không | Kết nối PostgreSQL; `POSTGRES_DB` mặc định `rag_db` |
 | `REDIS_URL`, `REDIS_KEY_PREFIX` | Không | Kết nối và tiền tố khóa Redis |
 | `INBOUND_QUEUE_RETRY_DELAY_SECONDS` | Không | Ngưỡng idle trước khi reclaim message pending (mặc định 180 giây) |
 | `INBOUND_MESSAGE_TIMEOUT_SECONDS` | Không | Timeout tổng cho xử lý một message trong worker (mặc định 120 giây) |

@@ -22,7 +22,7 @@ class Settings(BaseSettings):
     )
     VERSION: str = '1.0.0'
     ENVIRONMENT: str = 'development'
-    DOMAIN_PROFILE: str = "medical"
+    DOMAIN_PROFILE: str = "default"
     DOMAIN_PROFILE_DIR: str = "config/domains"
     CORS_ORIGINS: list[str] = Field(default_factory=list, description="Allowed browser origins")
     
@@ -59,7 +59,7 @@ class Settings(BaseSettings):
     POSTGRES_PORT: int = 5432
     POSTGRES_USER: str = "postgres"
     POSTGRES_PASSWORD: str = Field(..., description="PostgreSQL password (required)")
-    POSTGRES_DB: str = "medical_db"
+    POSTGRES_DB: str = "rag_db"
     VECTOR_TABLE_NAME: str | None = None
     CHAT_HISTORY_RETENTION_DAYS: int = Field(default=30, gt=0)
     CHAT_HISTORY_CLEANUP_INTERVAL_SECONDS: int = Field(default=86400, gt=0)
