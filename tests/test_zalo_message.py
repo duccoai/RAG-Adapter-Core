@@ -9,22 +9,41 @@ from app.core.config import settings
 from app.channels.formatting import result_to_text
 from app.domain import profile as profile_module
 from app.domain.profile import get_profile
-from app.domain.schema_factory import get_answer_model
 from app.schemas.answer import AnswerBase
 from app.services.zalo_message import (
     format_zalo_reply,
     split_text,
 )
 
-def _result(**overrides) -> AnswerBase:
+
+@pytest.fixture
+def profile_with_dosage_field(monkeypatch):
+    profile = profile_module.DomainProfile.model_validate(
+        {
+            **profile_module.get_profile().model_dump(),
+            "answer_schema": {
+                "recommended_dosage": {"type": "string", "default": None}
+            },
+            "channel_fields": [
+                {"field": "recommended_dosage", "label": "Liều khuyến nghị:"}
+            ],
+        }
+    )
+    monkeypatch.setattr(formatting, "get_profile", lambda: profile)
+    monkeypatch.setattr(schema_factory, "get_profile", lambda: profile)
+    return profile
+
+
+def _result(**overrides) -> SimpleNamespace:
     data = {
         "answer": "Nghỉ ngơi, uống đủ nước và theo dõi nhiệt độ.",
         "recommended_dosage": None,
         "sources": [],
         "urgency_flag": False,
+        "notices": [],
     }
     data.update(overrides)
-    return get_answer_model()(**data)
+    return SimpleNamespace(**data)
 
 
 # ---------------------------------------------------------------------------
@@ -80,31 +99,35 @@ def test_split_text_rejects_non_positive_limit():
 # format_zalo_reply
 # ---------------------------------------------------------------------------
 
-def test_format_orders_answer_channel_fields_sources_disclaimer():
+def test_format_orders_answer_channel_fields_sources_disclaimer(
+    profile_with_dosage_field,
+):
     result = _result(
         recommended_dosage="Paracetamol 500mg mỗi 6 giờ",
         sources=["Hướng dẫn sốt xuất huyết, trang 3"],
         notices=["Notice"],
     )
-    channel_field = get_profile().channel_fields[0]
+    channel_field = profile_with_dosage_field.channel_fields[0]
 
     text = "\n\n".join(format_zalo_reply(result, limit=2000))
 
     answer_pos = text.index("Nghỉ ngơi")
     notice_pos = text.index("Notice")
     field_pos = text.index(channel_field.label)
-    sources_pos = text.index(get_profile().labels.sources)
-    disclaimer_pos = text.index(get_profile().messages.disclaimer)
+    sources_pos = text.index(profile_with_dosage_field.labels.sources)
+    disclaimer_pos = text.index(profile_with_dosage_field.messages.disclaimer)
     assert answer_pos < notice_pos < field_pos < sources_pos < disclaimer_pos
 
 
-def test_format_omits_channel_fields_and_sources_when_empty():
+def test_format_omits_channel_fields_and_sources_when_empty(
+    profile_with_dosage_field,
+):
     text = "\n\n".join(format_zalo_reply(_result(), limit=2000))
-    channel_field = get_profile().channel_fields[0]
+    channel_field = profile_with_dosage_field.channel_fields[0]
 
     assert channel_field.label not in text
-    assert get_profile().labels.sources not in text
-    assert get_profile().messages.disclaimer in text
+    assert profile_with_dosage_field.labels.sources not in text
+    assert profile_with_dosage_field.messages.disclaimer in text
 
 
 def test_format_omits_fields_not_configured_for_channel(monkeypatch):
@@ -223,9 +246,9 @@ def test_format_only_lists_unique_non_empty_sources_in_order():
     assert "- \n" not in text and "-  " not in text
 
 
-def test_format_skips_blank_dosage():
+def test_format_skips_blank_dosage(profile_with_dosage_field):
     text = "\n\n".join(format_zalo_reply(_result(recommended_dosage="   "), limit=2000))
-    dosage_label = get_profile().channel_fields[0].label
+    dosage_label = profile_with_dosage_field.channel_fields[0].label
 
     assert dosage_label not in text
 
@@ -249,12 +272,14 @@ def test_format_returns_single_message_when_within_limit():
     assert len(chunks) == 1
 
 
-def test_result_to_text_formats_sections_without_splitting():
+def test_result_to_text_formats_sections_without_splitting(
+    profile_with_dosage_field,
+):
     result = _result(
         recommended_dosage="Paracetamol 500mg",
         sources=["Tài liệu A", "Tài liệu A", "Tài liệu B"],
     )
-    profile = get_profile()
+    profile = profile_with_dosage_field
     channel_field = profile.channel_fields[0]
 
     assert result_to_text(result) == (

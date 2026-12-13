@@ -231,7 +231,6 @@ def test_chat_uses_http_namespaced_memory_key(client, monkeypatch):
     answer = AsyncMock(
         return_value=SimpleNamespace(
             answer="answer",
-            recommended_dosage=None,
             sources=[],
             disclaimer="",
             urgency_flag=False,
@@ -247,7 +246,8 @@ def test_chat_uses_http_namespaced_memory_key(client, monkeypatch):
     )
 
     assert response.status_code == 200
-    assert response.json()["recommended_dosage"] is None
+    assert response.json()["reply"] == "answer"
+    assert "recommended_dosage" not in response.json()
     assert answer.await_args.kwargs["user_id"] == "http:telegram:1"
 
 

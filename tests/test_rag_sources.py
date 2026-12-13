@@ -48,7 +48,7 @@ def test_build_citation_falls_back_to_page_then_source():
 
 
 def test_build_citation_defaults_source_when_missing():
-    assert rag_engine._build_citation({}) == "Tài liệu y khoa"
+    assert rag_engine._build_citation({}) == "Tài liệu được cung cấp"
 
 
 def test_build_citation_uses_deepest_title_and_source_url():
@@ -309,5 +309,8 @@ def test_answer_medical_query_sends_citations_in_context():
 
 
 def test_system_instruction_requires_citing_only_context_sources():
-    assert "Trường sources" in get_profile().system_instruction
-    assert "Tuyệt đối không tự đặt" in get_profile().system_instruction
+    assert (
+        "Nêu nguồn bằng đúng tên nguồn có trong nội dung được cung cấp."
+        in get_profile().system_instruction
+    )
+    assert "Không tự tạo tên nguồn, trang hoặc mục." in get_profile().system_instruction

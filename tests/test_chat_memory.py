@@ -7,6 +7,7 @@ import pytest
 from app.core.config import settings
 from app.db import redis_cache
 from app.db.redis_cache import close_redis, get_redis
+from app.domain import profile as profile_module
 from app.domain.schema_factory import get_answer_model
 from app.schemas.answer import AnswerBase
 from app.services import chat_memory, chat_memory_service, rag_engine
@@ -176,6 +177,16 @@ def test_identical_question_without_history_hits_cache(monkeypatch):
 
 # Ca 7: câu hỏi cấp cứu trả cảnh báo, không gọi RAG, không tạo khóa cache hay memory
 def test_emergency_returns_warning_without_caching_or_memory(monkeypatch):
+    profile = profile_module.get_profile().model_copy(
+        update={
+            "emergency": profile_module.EmergencyConfig(
+                keywords=["co giật"],
+                message="Hãy liên hệ ngay dịch vụ cấp cứu địa phương.",
+                source="Hướng dẫn cấp cứu",
+            )
+        }
+    )
+    monkeypatch.setattr(rag_engine, "get_profile", lambda: profile)
     rag_mock = AsyncMock(return_value=_answer())
     monkeypatch.setattr(chat_memory_service, "answer_query", rag_mock)
 
