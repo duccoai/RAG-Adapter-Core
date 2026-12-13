@@ -52,6 +52,27 @@ def normalize_vietnamese_pdf_artifacts(text: str) -> str:
     return text.replace("ƣ", "ư").replace("Ƣ", "Ư")
 
 
+def apply_database_override(database: str | None) -> None:
+    """Chỉ đổi tên database đích; host/port giữ nguyên theo môi trường (.env hoặc compose).
+
+    Không ép host về localhost: bên trong container `app`, localhost là chính container,
+    không phải service `db`, nên sẽ ghi sang PostgreSQL khác với ứng dụng.
+    """
+    if not database:
+        return
+    if database.casefold() == settings.POSTGRES_DB.casefold():
+        raise ValueError("--database phải khác database mặc định để tránh ghi đè DB chính.")
+    settings.POSTGRES_DB = database
+
+
+def describe_ingest_target() -> str:
+    """Mô tả đích ghi thực tế (server/port/database/bảng) để đối chiếu với ứng dụng khi chẩn đoán."""
+    return (
+        f"{settings.POSTGRES_SERVER}:{settings.POSTGRES_PORT}/{settings.POSTGRES_DB} "
+        f"(bảng {settings.vector_table_name})"
+    )
+
+
 async def _ingest_one_file(
     pdf_path: Path,
     default_category: str | None,
@@ -157,8 +178,10 @@ async def run_ingestion_pipeline(
         print(f"⚠️ Thư mục {source_dir} đang trống.")
         return []
 
-    print(f"🚀 Khởi tạo Vector DB & chuẩn bị xử lý {len(pdf_files)} file PDF...\n")
+    print(f"🚀 Khởi tạo Vector DB & chuẩn bị xử lý {len(pdf_files)} file PDF...")
+    # init_vector_db đảm bảo extension, bảng và index của profile tồn tại trước khi ghi bất kỳ file nào
     await init_vector_db()
+    print(f"🎯 Đích nạp: {describe_ingest_target()}\n")
 
     results: list[FileIngestResult] = []
     pipeline_start = time.perf_counter()
@@ -248,11 +271,10 @@ if __name__ == "__main__":
         parser.error("--chunk-size phải lớn hơn 0.")
     if chunk_overlap < 0 or chunk_overlap >= chunk_size:
         parser.error("--chunk-overlap phải từ 0 đến nhỏ hơn --chunk-size.")
-    if args.database:
-        if args.database.casefold() == settings.POSTGRES_DB.casefold():
-            parser.error("--database phải khác database mặc định để tránh ghi đè DB chính.")
-        settings.POSTGRES_SERVER = "localhost"
-        settings.POSTGRES_DB = args.database
+    try:
+        apply_database_override(args.database)
+    except ValueError as exc:
+        parser.error(str(exc))
     try:
         run_results = asyncio.run(
             run_ingestion_pipeline(
