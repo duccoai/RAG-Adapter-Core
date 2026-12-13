@@ -83,20 +83,20 @@ Các ảnh dưới đây minh họa luồng xử lý thực tế của bot Teleg
 
 Lịch sử hội thoại của người dùng được lưu trong Redis để duy trì ngữ cảnh qua nhiều lượt. Câu trả lời kết hợp các đoạn tài liệu được truy xuất, trích dẫn nguồn và kèm lưu ý y khoa.
 
-<p align="center"><img src="docs/images/demo_check_reply_with_Redis%20Memory.png" alt="Telegram multi-turn RAG reply with Redis conversation memory, cited sources, and a medical disclaimer" width="480" /></p>
+<p align="center"><img src="docs/images/demo-redis-memory.png" alt="Telegram multi-turn RAG reply with Redis conversation memory, cited sources, and a medical disclaimer" width="480" /></p>
 
 ### Emergency Input Guardrail
 
 Guardrail kiểm tra từ khóa nguy hiểm trước khi truy vấn cơ sở dữ liệu hoặc gọi LLM, giúp phát cảnh báo cấp cứu 115 tức thì với 0 ms truy vấn DB và 0 token LLM.
 
-<p align="center"><img src="docs/images/demo_safety_guardrail.png" alt="Emergency input guardrail detecting dangerous keywords and showing an immediate 115 emergency warning" width="480" /></p>
+<p align="center"><img src="docs/images/demo-safety-guardrail.png" alt="Emergency input guardrail detecting dangerous keywords and showing an immediate 115 emergency warning" width="480" /></p>
 
 ### Channel Adapter và InboundDispatcher: kiểm soát đầu vào
 
 Channel Adapter tự động từ chối nội dung không phải văn bản như sticker; InboundDispatcher chặn tin nhắn quá ngắn hoặc quá dài trước khi đưa vào pipeline RAG.
 
-<p align="center"><img src="docs/images/demo-edge-cases(1).png" alt="Telegram adapter rejecting non-text sticker input" width="480" /></p>
-<p align="center"><img src="docs/images/demo-edge-cases%20(2).png" alt="InboundDispatcher rejecting messages that are too short or too long" width="480" /></p>
+<p align="center"><img src="docs/images/demo-edge-cases-1.png" alt="Telegram adapter rejecting non-text sticker input" width="480" /></p>
+<p align="center"><img src="docs/images/demo-edge-cases-2.png" alt="InboundDispatcher rejecting messages that are too short or too long" width="480" /></p>
 
 ---
 
