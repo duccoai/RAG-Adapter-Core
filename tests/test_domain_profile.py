@@ -1,5 +1,7 @@
+import asyncio
 import logging
 from pathlib import Path
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 import yaml
@@ -7,6 +9,15 @@ from pydantic import ValidationError
 
 from app.core.config import settings
 from app.domain import profile as profile_module
+
+_DOMAIN_SPECIFIC_TERMS = (
+    "y tế",
+    "phụng vụ",
+    "kỹ thuật",
+    "cấp cứu",
+    "liều dùng",
+    "bệnh nhân",
+)
 
 
 @pytest.fixture
@@ -65,7 +76,7 @@ def profile_config(tmp_path, monkeypatch):
 
 
 @pytest.fixture
-def example_domain_profile(monkeypatch):
+def default_domain_profile(monkeypatch):
     from app.domain import schema_factory
 
     def clear_profile_caches():
@@ -74,7 +85,7 @@ def example_domain_profile(monkeypatch):
         schema_factory.get_response_model.cache_clear()
 
     clear_profile_caches()
-    monkeypatch.setattr(settings, "DOMAIN_PROFILE", "_example")
+    monkeypatch.setattr(settings, "DOMAIN_PROFILE", "default")
     monkeypatch.setattr(
         settings,
         "DOMAIN_PROFILE_DIR",
@@ -262,32 +273,72 @@ def test_get_profile_warns_when_emergency_keywords_are_empty(
     )
 
 
-def test_example_profile_guardrail_uses_domain_emergency_config(example_domain_profile):
-    from app.services.rag_engine import check_input_guardrail
-
+def test_default_profile_loads_neutral_configuration(default_domain_profile):
     profile = profile_module.get_profile()
 
-    result = check_input_guardrail("Tôi vừa bị mất dữ liệu trên máy.")
+    assert profile.name == "default"
+    assert profile.retrieval.similarity_threshold == 0.55
+    assert profile.emergency.keywords == []
+    assert profile.answer_schema == {}
+    assert profile.scope_limits is not None
+    assert "cùng ngôn ngữ với câu hỏi" in profile.system_instruction
+    assert "văn bản thuần" in profile.system_instruction
+    assert profile.system_instruction.strip()
+    profile_text = (
+        profile.system_instruction
+        + profile.messages.no_context
+        + profile.messages.disclaimer
+    ).casefold()
+    assert not any(term in profile_text for term in _DOMAIN_SPECIFIC_TERMS)
 
-    assert result is not None
-    assert result.answer == profile.emergency.message
-    assert result.sources == [profile.emergency.source]
-    assert result.urgency_flag is True
-    assert check_input_guardrail("Người dùng đang bị co giật.") is None
 
-
-def test_example_profile_channel_formatting_uses_configured_label(
-    example_domain_profile,
+def test_default_profile_answers_from_context_with_mocked_llm(
+    default_domain_profile,
+    monkeypatch,
 ):
-    from app.channels.formatting import result_to_text
     from app.domain.schema_factory import get_answer_model
+    from app.services import rag_engine
 
-    result = get_answer_model()(
-        answer="The requested service is available again.",
-        priority_level="high",
+    matches = [
+        {
+            "content": "Đoạn văn nêu thông tin được hỏi.",
+            "similarity": 0.9,
+            "metadata": {"source": "document.txt"},
+        }
+    ]
+    answer = get_answer_model()(
+        answer="Thông tin này được nêu trong đoạn tài liệu được cung cấp.",
+        sources=["document.txt"],
+        urgency_flag=False,
+    )
+    mock_llm = AsyncMock(return_value=MagicMock(parsed=answer, text=None))
+    monkeypatch.setattr(
+        rag_engine,
+        "retrieve_contexts",
+        AsyncMock(return_value=matches),
+    )
+    monkeypatch.setattr(
+        rag_engine.client.aio.models,
+        "generate_content",
+        mock_llm,
     )
 
-    assert "Mức độ ưu tiên: high" in result_to_text(result)
+    result = asyncio.run(
+        rag_engine.answer_query("Thông tin nào được nêu?", similarity_threshold=0.55)
+    )
+
+    assert result.answer == answer.answer
+    assert result.sources == ["document.txt"]
+    assert mock_llm.await_args.kwargs["config"].system_instruction == (
+        profile_module.get_profile().system_instruction
+    )
+    assert (
+        "Đoạn văn nêu thông tin được hỏi."
+        in mock_llm.await_args.kwargs["contents"]
+    )
+    assert not any(
+        term in result.answer.casefold() for term in _DOMAIN_SPECIFIC_TERMS
+    )
 
 
 def test_liturgy_profile_loads_requested_configuration(monkeypatch):

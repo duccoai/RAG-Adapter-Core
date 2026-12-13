@@ -81,7 +81,7 @@ def test_get_profile_rejects_invalid_threshold_from_yaml(tmp_path, monkeypatch, 
 
 @pytest.mark.parametrize(
     ("name", "expected_threshold"),
-    [("medical", 0.68), ("liturgy", 0.64), ("_example", 0.50)],
+    [("medical", 0.68), ("liturgy", 0.64), ("default", 0.55)],
 )
 def test_real_profiles_declare_initial_threshold(monkeypatch, name, expected_threshold):
     monkeypatch.setattr(settings, "DOMAIN_PROFILE_DIR", str(REAL_DOMAIN_ROOT))

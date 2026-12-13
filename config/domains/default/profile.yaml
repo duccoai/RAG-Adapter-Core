@@ -1,0 +1,29 @@
+name: default
+display_name: Trợ lý tài liệu
+vector_table: default_documents
+prompt_file: ../../../prompts/system.md
+
+retrieval:
+  # Ngưỡng phù hợp phụ thuộc tài liệu; hiệu chỉnh bằng scripts/sweep_threshold.py.
+  similarity_threshold: 0.55
+
+emergency:
+  keywords: []
+
+messages:
+  no_context: "Tôi chưa tìm thấy thông tin này trong các đoạn tài liệu được cung cấp."
+  default_citation_source: "Tài liệu được cung cấp"
+  retrieval_deadline_exceeded: "Đã hết thời gian chờ khi tìm thông tin."
+  retrieval_timeout: "Tìm thông tin quá thời gian cho phép ({timeout:.1f}s)."
+  disclaimer: >-
+    Câu trả lời chỉ dựa trên các đoạn tài liệu được cung cấp; hãy đối chiếu nguồn khi cần.
+  min_answer_chars: 10
+
+labels:
+  sources: "Nguồn:"
+  context: "Nội dung tài liệu:"
+  question: "Câu hỏi:"
+  history: "Lịch sử trao đổi gần đây:"
+
+answer_schema: {}
+scope_limits: {}
