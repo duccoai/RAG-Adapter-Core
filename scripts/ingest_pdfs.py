@@ -17,6 +17,7 @@ from app.db.pgvector_store import (
     init_vector_db,
 )
 from app.domain.profile import IngestConfig, get_profile
+from app.domain.registry import domain_context, list_domains
 from app.services.ingestion import (
     HeadingPatternMismatchError,
     extract_and_chunk_pdf,
@@ -29,6 +30,7 @@ from app.services.rag_engine import (
 logger = logging.getLogger(__name__)
 
 RAW_PDF_DIR: Path | None = None
+RAW_ROOT = PROJECT_ROOT / "data" / "raw_pdfs"
 
 FileStatus = Literal["success", "failed", "skipped"]
 STATUS_LABELS: dict[str, str] = {"success": "thành công", "failed": "thất bại", "skipped": "bỏ qua"}
@@ -45,6 +47,24 @@ class FileIngestResult:
     deleted: int = 0
     elapsed: float = 0.0
     error: str | None = None
+
+
+@dataclass(frozen=True)
+class IngestTarget:
+    """Một miền cần nạp và thư mục PDF tương ứng"""
+    domain: str
+    source_dir: Path
+
+
+@dataclass(frozen=True)
+class DomainSummary:
+    """Tổng hợp kết quả nạp của một miền"""
+    domain: str
+    files: int
+    succeeded: int
+    failed: int
+    chunks: int
+    vectors: int
 
 
 def normalize_vietnamese_pdf_artifacts(text: str) -> str:
@@ -71,6 +91,56 @@ def describe_ingest_target() -> str:
         f"{settings.POSTGRES_SERVER}:{settings.POSTGRES_PORT}/{settings.POSTGRES_DB} "
         f"(bảng {settings.vector_table_name})"
     )
+
+
+def _default_source_dir(domain: str) -> Path:
+    """Thư mục PDF mặc định của miền, lấy từ profile.ingest.source_dir của chính miền đó."""
+    with domain_context(domain) as profile:
+        source = Path(profile.ingest.source_dir)
+    return source if source.is_absolute() else PROJECT_ROOT / source
+
+
+def build_ingest_targets(
+    *,
+    domain: str | None,
+    source_dir: Path | None,
+    run_all: bool,
+    available_domains: list[str],
+    raw_root: Path,
+) -> list[IngestTarget]:
+    """Quyết định miền và thư mục nạp từ tham số CLI; không đọc biến môi trường DOMAIN_PROFILE.
+
+    - --all: mọi thư mục con của raw_root có domain profile cùng tên.
+    - --domain: nạp miền đó; thư mục mặc định là profile.ingest.source_dir.
+    - chỉ --source-dir: miền suy ra từ tên thư mục chứa PDF.
+    """
+    if run_all:
+        if domain is not None or source_dir is not None:
+            raise ValueError("--all không dùng chung với --domain hoặc --source-dir.")
+        targets: list[IngestTarget] = []
+        if raw_root.is_dir():
+            for folder in sorted(path for path in raw_root.iterdir() if path.is_dir()):
+                if folder.name in available_domains:
+                    targets.append(IngestTarget(domain=folder.name, source_dir=folder))
+                else:
+                    print(f"⚠️ Bỏ qua {folder.name}: không có domain profile tương ứng.")
+        if not targets:
+            raise ValueError("Không tìm thấy thư mục PDF nào có domain profile tương ứng.")
+        return targets
+
+    resolved_domain = domain
+    if resolved_domain is None:
+        if source_dir is None:
+            raise ValueError("Cần --domain, --source-dir data/raw_pdfs/<tên>, hoặc --all.")
+        resolved_domain = source_dir.name
+    if resolved_domain not in available_domains:
+        available = ", ".join(available_domains) or "(không có)"
+        raise ValueError(
+            f"Miền không hợp lệ: {resolved_domain}. Miền có sẵn: {available}."
+        )
+    if source_dir is None:
+        source_dir = _default_source_dir(resolved_domain)
+    return [IngestTarget(domain=resolved_domain, source_dir=source_dir)]
 
 
 async def _ingest_one_file(
@@ -150,7 +220,46 @@ def _print_report(results: list[FileIngestResult], total_time: float) -> None:
     print("=" * 65)
 
 
-async def run_ingestion_pipeline(
+def summarize_domain(domain: str, results: list[FileIngestResult]) -> DomainSummary:
+    return DomainSummary(
+        domain=domain,
+        files=len(results),
+        succeeded=sum(r.status == "success" for r in results),
+        failed=sum(r.status == "failed" for r in results),
+        chunks=sum(r.chunks for r in results),
+        vectors=sum(r.inserted for r in results),
+    )
+
+
+def _print_domain_summary(summaries: list[DomainSummary]) -> None:
+    """In bảng tóm tắt từng miền: số file, số chunk và số vector đã ghi"""
+    labels = ("Miền", "Số file", "Thành công", "Thất bại", "Số chunk", "Vectors ghi")
+    rows = [
+        (
+            s.domain,
+            str(s.files),
+            str(s.succeeded),
+            str(s.failed),
+            str(s.chunks),
+            str(s.vectors),
+        )
+        for s in summaries
+    ]
+    widths = [
+        max(len(labels[index]), *(len(row[index]) for row in rows))
+        for index in range(len(labels))
+    ]
+    border = "+-" + "-+-".join("-" * width for width in widths) + "-+"
+    print("\n📊 TÓM TẮT THEO MIỀN")
+    print(border)
+    print("| " + " | ".join(label.ljust(widths[i]) for i, label in enumerate(labels)) + " |")
+    print(border)
+    for row in rows:
+        print("| " + " | ".join(value.ljust(widths[i]) for i, value in enumerate(row)) + " |")
+    print(border)
+
+
+async def _run_ingestion_for_active_domain(
     default_category: str | None = None,
     chunk_size: int | None = None,
     chunk_overlap: int | None = None,
@@ -233,21 +342,55 @@ async def run_ingestion_pipeline(
     return results
 
 
+async def run_ingestion_pipeline(
+    default_category: str | None = None,
+    chunk_size: int | None = None,
+    chunk_overlap: int | None = None,
+    strict: bool = False,
+    pdf_dir: Path | None = None,
+    domain: str | None = None,
+) -> list[FileIngestResult]:
+    """Nạp PDF của một miền. domain=None giữ hành vi cũ: dùng miền đang active trong context."""
+    if domain is None:
+        return await _run_ingestion_for_active_domain(
+            default_category=default_category,
+            chunk_size=chunk_size,
+            chunk_overlap=chunk_overlap,
+            strict=strict,
+            pdf_dir=pdf_dir,
+        )
+    with domain_context(domain):
+        return await _run_ingestion_for_active_domain(
+            default_category=default_category,
+            chunk_size=chunk_size,
+            chunk_overlap=chunk_overlap,
+            strict=strict,
+            pdf_dir=pdf_dir,
+        )
+
+
 if __name__ == "__main__":
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
     if hasattr(sys.stderr, "reconfigure"):
         sys.stderr.reconfigure(encoding="utf-8")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
-    parser = argparse.ArgumentParser(description="Nạp PDF vào PostgreSQL/pgvector.")
-    parser.add_argument("--database", help="Tên database PostgreSQL cần nạp.")
-    parser.add_argument("--category", help="Category gắn cho các PDF (mặc định lấy từ domain profile).")
+    parser = argparse.ArgumentParser(description="Nạp PDF vào PostgreSQL/pgvector theo domain profile.")
+    parser.add_argument("--domain", help="Tên domain profile cần nạp (thư mục PDF mặc định là profile.ingest.source_dir).")
+    parser.add_argument(
+        "--all",
+        action="store_true",
+        dest="run_all",
+        help="Nạp mọi thư mục con của data/raw_pdfs có domain profile cùng tên.",
+    )
     parser.add_argument(
         "--source-dir",
-        type=str,
+        type=Path,
         default=None,
-        help="Thư mục chứa file PDF cần nạp (mặc định lấy từ profile.ingest.source_dir)",
+        help="Thư mục chứa PDF của miền; nếu không có --domain thì tên thư mục này là tên miền.",
     )
+    parser.add_argument("--database", help="Tên database PostgreSQL cần nạp.")
+    parser.add_argument("--category", help="Category gắn cho các PDF (mặc định lấy từ domain profile).")
     parser.add_argument("--chunk-size", type=int)
     parser.add_argument("--chunk-overlap", type=int)
     parser.add_argument(
@@ -256,38 +399,51 @@ if __name__ == "__main__":
         help="Dừng ngay nếu tiêu đề h4 không khớp ingest.heading_pattern.",
     )
     args = parser.parse_args()
-    profile = get_profile()
-    pdf_dir = Path(args.source_dir or profile.ingest.source_dir or RAW_PDF_DIR)
-    ingest_config = profile.ingest
-    chunk_size = (
-        ingest_config.chunk_size if args.chunk_size is None else args.chunk_size
-    )
-    chunk_overlap = (
-        ingest_config.chunk_overlap
-        if args.chunk_overlap is None
-        else args.chunk_overlap
-    )
-    if chunk_size <= 0:
+    if args.chunk_size is not None and args.chunk_size <= 0:
         parser.error("--chunk-size phải lớn hơn 0.")
-    if chunk_overlap < 0 or chunk_overlap >= chunk_size:
-        parser.error("--chunk-overlap phải từ 0 đến nhỏ hơn --chunk-size.")
+    if args.chunk_overlap is not None and args.chunk_overlap < 0:
+        parser.error("--chunk-overlap không được âm.")
+    if (
+        args.chunk_size is not None
+        and args.chunk_overlap is not None
+        and args.chunk_overlap >= args.chunk_size
+    ):
+        parser.error("--chunk-overlap phải nhỏ hơn --chunk-size.")
     try:
         apply_database_override(args.database)
     except ValueError as exc:
         parser.error(str(exc))
     try:
-        run_results = asyncio.run(
-            run_ingestion_pipeline(
-                default_category=args.category,
-                chunk_size=chunk_size,
-                chunk_overlap=chunk_overlap,
-                strict=args.strict,
-                pdf_dir=pdf_dir,
-            )
+        targets = build_ingest_targets(
+            domain=args.domain,
+            source_dir=args.source_dir,
+            run_all=args.run_all,
+            available_domains=list_domains(),
+            raw_root=RAW_ROOT,
         )
+    except ValueError as exc:
+        parser.error(str(exc))
+
+    summaries: list[DomainSummary] = []
+    try:
+        for target in targets:
+            print(f"\n=== Miền {target.domain} | thư mục: {target.source_dir} ===")
+            results = asyncio.run(
+                run_ingestion_pipeline(
+                    default_category=args.category,
+                    chunk_size=args.chunk_size,
+                    chunk_overlap=args.chunk_overlap,
+                    strict=args.strict,
+                    pdf_dir=target.source_dir,
+                    domain=target.domain,
+                )
+            )
+            summaries.append(summarize_domain(target.domain, results))
     except HeadingPatternMismatchError as exc:
         logger.error("%s", exc)
         sys.exit(1)
+
+    _print_domain_summary(summaries)
     # Trả mã thoát khác 0 nếu có file thất bại để CI/cron phát hiện được
-    if any(r.status == "failed" for r in run_results):
+    if any(s.failed for s in summaries):
         sys.exit(1)

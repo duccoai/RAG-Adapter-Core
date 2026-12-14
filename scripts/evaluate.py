@@ -601,6 +601,11 @@ def main() -> None:
         help="Chọn dev để tuning; test là hold-out và chỉ nên chạy đánh giá cuối.",
     )
     parser.add_argument(
+        "--domain",
+        default=None,
+        help="Tên domain profile cần đánh giá; mặc định lấy từ DOMAIN_PROFILE trong cấu hình.",
+    )
+    parser.add_argument(
         "--query-rewrite",
         choices=("on", "off"),
         default=None,
@@ -637,38 +642,43 @@ def main() -> None:
         sys.path.insert(0, str(PROJECT_ROOT))
     from app.core.config import settings
     from app.domain.profile import get_profile
+    from app.domain.registry import domain_context, list_domains
     from app.services.rag_engine import resolve_similarity_threshold
 
     if args.query_rewrite is not None:
         settings.QUERY_REWRITE_ENABLED = args.query_rewrite == "on"
-    threshold = resolve_similarity_threshold(args.threshold)
-    domain_profile = settings.DOMAIN_PROFILE
-    profile = get_profile()
-    dataset_path = _dataset_path(args.split, domain_profile)
-    dataset = load_dataset(dataset_path)
-    if args.evaluate_answers:
-        run = _run_local_evaluation(
-            dataset,
-            threshold,
-            args.database,
-            evaluate_answers=True,
+    domain_profile = args.domain or settings.DOMAIN_PROFILE
+    if domain_profile not in list_domains():
+        parser.error(f"Miền không hợp lệ: {domain_profile}.")
+
+    with domain_context(domain_profile):
+        threshold = resolve_similarity_threshold(args.threshold)
+        profile = get_profile()
+        dataset_path = _dataset_path(args.split, domain_profile)
+        dataset = load_dataset(dataset_path)
+        if args.evaluate_answers:
+            run = _run_local_evaluation(
+                dataset,
+                threshold,
+                args.database,
+                evaluate_answers=True,
+            )
+        else:
+            run = _run_local_evaluation(dataset, threshold, args.database)
+        results, embedding_model, database = asyncio.run(run)
+        _print_report(
+            summarize_results(results),
+            results=results,
+            domain_profile=domain_profile,
+            split=args.split,
+            database=database,
+            threshold=threshold,
+            embedding_model=embedding_model,
+            commit=_git_commit(),
+            run_at=datetime.now().astimezone(),
+            query_rewrite_enabled=settings.QUERY_REWRITE_ENABLED,
+            listing_notice=profile.scope_limits.list_notice if profile.scope_limits else None,
         )
-    else:
-        run = _run_local_evaluation(dataset, threshold, args.database)
-    results, embedding_model, database = asyncio.run(run)
-    _print_report(
-        summarize_results(results),
-        results=results,
-        domain_profile=domain_profile,
-        split=args.split,
-        database=database,
-        threshold=threshold,
-        embedding_model=embedding_model,
-        commit=_git_commit(),
-        run_at=datetime.now().astimezone(),
-        query_rewrite_enabled=settings.QUERY_REWRITE_ENABLED,
-        listing_notice=profile.scope_limits.list_notice if profile.scope_limits else None,
-    )
 
 
 if __name__ == "__main__":
