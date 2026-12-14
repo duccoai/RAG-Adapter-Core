@@ -1,0 +1,11 @@
+# config/defaults/channel_commands.yaml
+# Chuỗi phản hồi cho lệnh /domains và /domain trên Telegram và Zalo.
+# Placeholder trong {} được thay khi gửi: {name} là mã miền, {display_name} là tên hiển thị.
+domains:
+  title: "Các miền hiện có:"
+  item: "- {name}: {display_name}"
+  empty: "Chưa có miền nào được cấu hình."
+  current: "Miền đang dùng: {display_name} ({name})."
+domain_usage: "Cú pháp: /domain <tên miền>. Gửi /domains để xem danh sách miền."
+domain_switched: "Đã chuyển sang miền {display_name} ({name}). Các câu hỏi tiếp theo sẽ dùng miền này."
+domain_unknown: "Không tìm thấy miền '{name}'. Gửi /domains để xem danh sách miền."

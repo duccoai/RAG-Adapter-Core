@@ -25,6 +25,8 @@ from app.db.chat_history_store import (
 )
 from app.db.pgvector_store import close_db_pool, init_vector_db
 from app.db.redis_cache import close_redis, get_redis
+from app.domain.registry import domain_context
+from app.services.chat_domain import resolve_chat_domain
 from app.services.chat_memory import _key, append_turn_once
 from app.services.inbound_dispatcher import (
     handle_inbound,
@@ -45,6 +47,7 @@ class InboundJobState(TypedDict):
     chunks: list[str]
     sent_chunks: int
     history_appended: bool
+    domain: str
 
 
 _DEAD_LETTER_SCRIPT = """
@@ -203,38 +206,40 @@ async def _process_delivery(
     state = await _load_or_prepare(redis, state_key, message)
     result_json = state["result"]
 
-    if result_json is not None and not state["history_appended"]:
-        result = get_answer_model().model_validate_json(result_json)
-        await append_turn_once(
-            memory_user_id(message),
-            question=(message.text or "").strip(),
-            answer=result.answer,
-            message_id=f"{message.channel}:{message.message_id}",
+    # Toàn bộ bước ghi lịch sử và gửi trả lời dùng đúng miền đã lưu cho lượt hỏi này
+    with domain_context(state["domain"]):
+        if result_json is not None and not state["history_appended"]:
+            result = get_answer_model().model_validate_json(result_json)
+            await append_turn_once(
+                memory_user_id(message),
+                question=(message.text or "").strip(),
+                answer=result.answer,
+                message_id=f"{message.channel}:{message.message_id}",
+            )
+            state["history_appended"] = True
+            await _save_job_state(redis, state_key, state)
+
+        async def record_sent_chunks(sent_chunks: int) -> None:
+            state["sent_chunks"] = sent_chunks
+            await _save_job_state(redis, state_key, state)
+
+        await handle_inbound(
+            message,
+            chunks=state["chunks"],
+            sent_chunks=state["sent_chunks"],
+            persist_history=False,
+            on_chunk_sent=record_sent_chunks,
+            deadline=deadline,
         )
-        state["history_appended"] = True
-        await _save_job_state(redis, state_key, state)
 
-    async def record_sent_chunks(sent_chunks: int) -> None:
-        state["sent_chunks"] = sent_chunks
-        await _save_job_state(redis, state_key, state)
-
-    await handle_inbound(
-        message,
-        chunks=state["chunks"],
-        sent_chunks=state["sent_chunks"],
-        persist_history=False,
-        on_chunk_sent=record_sent_chunks,
-        deadline=deadline,
-    )
-
-    if result_json is not None:
-        result = get_answer_model().model_validate_json(result_json)
-        await save_chat_turn(
-            user_key=_key(memory_user_id(message)),
-            request_id=message.message_id,
-            question=(message.text or "").strip(),
-            answer=result.answer,
-        )
+        if result_json is not None:
+            result = get_answer_model().model_validate_json(result_json)
+            await save_chat_turn(
+                user_key=_key(memory_user_id(message)),
+                request_id=message.message_id,
+                question=(message.text or "").strip(),
+                answer=result.answer,
+            )
 
 
 async def _load_or_prepare(
@@ -246,12 +251,20 @@ async def _load_or_prepare(
     if raw_state is not None:
         return _decode_job_state(raw_state)
 
-    result, chunks = await prepare_inbound(message, persist_history=False)
+    domain = await resolve_chat_domain(redis, message.channel, message.sender_id)
+    with domain_context(domain):
+        result, chunks = await prepare_inbound(
+            message,
+            persist_history=False,
+            redis=redis,
+            domain=domain,
+        )
     state: InboundJobState = {
         "result": result.model_dump_json() if result is not None else None,
         "chunks": chunks,
         "sent_chunks": 0,
         "history_appended": False,
+        "domain": domain,
     }
     saved = await redis.set(
         state_key,
@@ -286,6 +299,10 @@ def _decode_job_state(raw_state: str) -> InboundJobState:
     chunks = state["chunks"]
     sent_chunks = state["sent_chunks"]
     history_appended = state["history_appended"]
+    # State cũ chưa có domain được coi là miền mặc định
+    domain = state.get("domain", settings.DOMAIN_PROFILE)
+    if not isinstance(domain, str) or not domain:
+        raise ValueError("Persisted inbound domain is invalid.")
     if not 0 <= sent_chunks <= len(chunks):
         raise ValueError("Persisted inbound chunk progress is out of range.")
     return {
@@ -293,6 +310,7 @@ def _decode_job_state(raw_state: str) -> InboundJobState:
         "chunks": chunks,
         "sent_chunks": sent_chunks,
         "history_appended": history_appended,
+        "domain": domain,
     }
 
 
