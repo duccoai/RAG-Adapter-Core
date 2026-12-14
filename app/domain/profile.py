@@ -1,12 +1,9 @@
 # app/domain/profile.py
-from functools import lru_cache
 import logging
 from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 import yaml
-
-from app.core.config import settings
 
 logger = logging.getLogger(__name__)
 _CORE_ANSWER_FIELDS = {"answer", "sources", "urgency_flag", "notices"}
@@ -121,16 +118,14 @@ def _load_scope_limits_defaults(profile_root: Path) -> dict:
     return defaults
 
 
-@lru_cache(maxsize=1)
-def get_profile() -> DomainProfile:
-    """Load the selected domain profile, raising on invalid startup configuration."""
-    profile_root = Path(settings.DOMAIN_PROFILE_DIR)
+def _load_profile(name: str, profile_root: Path) -> DomainProfile:
+    """Load a named domain profile, raising on invalid configuration."""
     if not profile_root.is_dir():
         raise RuntimeError(
             f"Domain profile directory does not exist: {profile_root}"
         )
 
-    profile_dir = profile_root / settings.DOMAIN_PROFILE
+    profile_dir = profile_root / name
     profile_path = profile_dir / "profile.yaml"
     try:
         with profile_path.open(encoding="utf-8") as profile_file:
@@ -192,3 +187,10 @@ def get_profile() -> DomainProfile:
         )
 
     return profile
+
+
+def get_profile(name: str | None = None) -> DomainProfile:
+    """Return the active domain profile through the domain registry."""
+    from app.domain.registry import get_profile as registry_get_profile
+
+    return registry_get_profile(name)

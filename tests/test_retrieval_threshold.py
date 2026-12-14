@@ -9,8 +9,8 @@ import yaml
 from pydantic import ValidationError
 
 from app.core.config import settings
-from app.domain import profile as profile_module
 from app.domain.profile import RetrievalConfig, get_profile
+from app.domain.registry import clear_profile_cache
 from app.schemas.answer import AnswerBase
 from app.services import chat_memory_service, rag_engine
 from scripts import evaluate
@@ -38,14 +38,14 @@ def domain_root(tmp_path, monkeypatch):
     root = _build_domain_root(tmp_path, {"medical": 0.61, "liturgy": 0.47})
     monkeypatch.setattr(settings, "DOMAIN_PROFILE_DIR", str(root))
     monkeypatch.setattr(settings, "SIMILARITY_THRESHOLD", None)
-    profile_module.get_profile.cache_clear()
+    clear_profile_cache()
     yield root
-    profile_module.get_profile.cache_clear()
+    clear_profile_cache()
 
 
 def _use_profile(monkeypatch, name: str) -> None:
     monkeypatch.setattr(settings, "DOMAIN_PROFILE", name)
-    profile_module.get_profile.cache_clear()
+    clear_profile_cache()
 
 
 # ---------- 1. Validate cấu hình ngưỡng trong DomainProfile ----------
@@ -71,12 +71,12 @@ def test_get_profile_rejects_invalid_threshold_from_yaml(tmp_path, monkeypatch, 
     root = _build_domain_root(tmp_path, {"medical": value})
     monkeypatch.setattr(settings, "DOMAIN_PROFILE_DIR", str(root))
     monkeypatch.setattr(settings, "DOMAIN_PROFILE", "medical")
-    profile_module.get_profile.cache_clear()
+    clear_profile_cache()
     try:
         with pytest.raises(ValidationError):
             get_profile()
     finally:
-        profile_module.get_profile.cache_clear()
+        clear_profile_cache()
 
 
 @pytest.mark.parametrize(
@@ -86,11 +86,11 @@ def test_get_profile_rejects_invalid_threshold_from_yaml(tmp_path, monkeypatch, 
 def test_real_profiles_declare_initial_threshold(monkeypatch, name, expected_threshold):
     monkeypatch.setattr(settings, "DOMAIN_PROFILE_DIR", str(REAL_DOMAIN_ROOT))
     monkeypatch.setattr(settings, "DOMAIN_PROFILE", name)
-    profile_module.get_profile.cache_clear()
+    clear_profile_cache()
     try:
         assert get_profile().retrieval.similarity_threshold == expected_threshold
     finally:
-        profile_module.get_profile.cache_clear()
+        clear_profile_cache()
 
 
 # ---------- 2. Đổi ngưỡng theo DOMAIN_PROFILE ----------

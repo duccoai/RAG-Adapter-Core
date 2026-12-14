@@ -8,6 +8,7 @@ import pytest
 from app.core.config import settings
 from app.domain import profile as profile_module
 from app.domain import schema_factory
+from app.domain.registry import clear_profile_cache
 from app.schemas.answer import AnswerBase
 from app.services import chat_memory_service, rag_engine
 
@@ -17,13 +18,13 @@ def liturgy_profile(monkeypatch):
     domain_root = Path(__file__).resolve().parents[1] / "config" / "domains"
     monkeypatch.setattr(settings, "DOMAIN_PROFILE", "liturgy")
     monkeypatch.setattr(settings, "DOMAIN_PROFILE_DIR", str(domain_root))
-    profile_module.get_profile.cache_clear()
-    schema_factory.get_answer_model.cache_clear()
+    clear_profile_cache()
+    schema_factory.clear_model_caches()
     try:
         yield profile_module.get_profile()
     finally:
-        profile_module.get_profile.cache_clear()
-        schema_factory.get_answer_model.cache_clear()
+        clear_profile_cache()
+        schema_factory.clear_model_caches()
 
 
 def test_count_question_uses_normal_retrieval_and_generation(liturgy_profile):
@@ -222,13 +223,13 @@ def medical_profile(monkeypatch):
     domain_root = Path(__file__).resolve().parents[1] / "config" / "domains"
     monkeypatch.setattr(settings, "DOMAIN_PROFILE", "medical")
     monkeypatch.setattr(settings, "DOMAIN_PROFILE_DIR", str(domain_root))
-    profile_module.get_profile.cache_clear()
-    schema_factory.get_answer_model.cache_clear()
+    clear_profile_cache()
+    schema_factory.clear_model_caches()
     try:
         yield profile_module.get_profile()
     finally:
-        profile_module.get_profile.cache_clear()
-        schema_factory.get_answer_model.cache_clear()
+        clear_profile_cache()
+        schema_factory.clear_model_caches()
 
 
 def test_profile_without_scope_limits_has_no_scope_rules(medical_profile):

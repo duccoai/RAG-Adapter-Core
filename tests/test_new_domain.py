@@ -5,6 +5,7 @@ import pytest
 
 from app.core.config import Settings, settings
 from app.domain import profile as profile_module
+from app.domain.registry import clear_profile_cache
 from scripts import new_domain
 
 
@@ -43,7 +44,7 @@ def _load_created_profile(monkeypatch, project_root, name):
         "DOMAIN_PROFILE_DIR",
         str(project_root / "config" / "domains"),
     )
-    profile_module.get_profile.cache_clear()
+    clear_profile_cache()
     try:
         profile = profile_module.get_profile()
         runtime_settings = Settings(
@@ -56,7 +57,7 @@ def _load_created_profile(monkeypatch, project_root, name):
         assert runtime_settings.vector_table_name == profile.vector_table
         return profile
     finally:
-        profile_module.get_profile.cache_clear()
+        clear_profile_cache()
 
 
 def test_create_domain_uses_default_strings_and_loads_configuration(

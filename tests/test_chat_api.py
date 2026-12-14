@@ -15,6 +15,7 @@ from app.core.config import settings
 from app.core.exceptions import AppBaseException, app_exception_handler
 from app.domain import profile as profile_module
 from app.domain import schema_factory
+from app.domain.registry import clear_profile_cache
 from app.services import chat_memory
 
 CHAT_URL = "/api/v1/chat"
@@ -39,17 +40,15 @@ def configure_chat_profile(monkeypatch):
     def configure(profile_name, profile_root):
         monkeypatch.setattr(settings, "DOMAIN_PROFILE", profile_name)
         monkeypatch.setattr(settings, "DOMAIN_PROFILE_DIR", str(profile_root))
-        profile_module.get_profile.cache_clear()
-        schema_factory.get_answer_model.cache_clear()
-        schema_factory.get_response_model.cache_clear()
+        clear_profile_cache()
+        schema_factory.clear_model_caches()
         importlib.reload(chat_api)
 
     yield configure
 
     monkeypatch.undo()
-    profile_module.get_profile.cache_clear()
-    schema_factory.get_answer_model.cache_clear()
-    schema_factory.get_response_model.cache_clear()
+    clear_profile_cache()
+    schema_factory.clear_model_caches()
     importlib.reload(chat_api)
 
 

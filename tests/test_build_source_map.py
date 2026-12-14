@@ -2,7 +2,7 @@ import csv
 from pathlib import Path
 
 from app.core.config import settings
-from app.domain import profile as profile_module
+from app.domain.registry import clear_profile_cache
 from app.services.ingestion import load_source_urls
 from scripts import build_source_map
 
@@ -23,11 +23,11 @@ def test_source_csv_matches_all_43_liturgy_church_headings(monkeypatch):
         "DOMAIN_PROFILE_DIR",
         str(repo_root / "config" / "domains"),
     )
-    profile_module.get_profile.cache_clear()
+    clear_profile_cache()
     try:
         sections = build_source_map.extract_church_sections(pdf_path)
     finally:
-        profile_module.get_profile.cache_clear()
+        clear_profile_cache()
 
     with csv_path.open(encoding="utf-8-sig", newline="") as source_file:
         rows = list(csv.DictReader(source_file))

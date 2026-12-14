@@ -108,16 +108,30 @@ def build_response_model(profile: DomainProfile) -> type[ChatResponseBase]:
     )
 
 
-@lru_cache(maxsize=1)
-def get_response_model() -> type[ChatResponseBase]:
+@lru_cache(maxsize=32)
+def _cached_response_model(name: str) -> type[ChatResponseBase]:
+    return build_response_model(get_profile(name))
+
+
+def get_response_model(name: str | None = None) -> type[ChatResponseBase]:
     """Return the cached HTTP response model for the active domain profile."""
-    return build_response_model(get_profile())
+    return _cached_response_model(get_profile(name).name)
 
 
-@lru_cache(maxsize=1)
-def get_answer_model() -> type[AnswerBase]:
+@lru_cache(maxsize=32)
+def _cached_answer_model(name: str) -> type[AnswerBase]:
+    return build_answer_model(get_profile(name))
+
+
+def get_answer_model(name: str | None = None) -> type[AnswerBase]:
     """Return the cached answer model for the active domain profile."""
-    return build_answer_model(get_profile())
+    return _cached_answer_model(get_profile(name).name)
+
+
+def clear_model_caches() -> None:
+    """Clear generated response-model caches."""
+    _cached_response_model.cache_clear()
+    _cached_answer_model.cache_clear()
 
 
 def get_disclaimer() -> str:

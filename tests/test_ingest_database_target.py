@@ -5,6 +5,7 @@ import pytest
 from app.core.config import settings
 from app.db import pgvector_store
 from app.domain.profile import get_profile
+from app.domain.registry import clear_profile_cache
 from scripts import ingest_pdfs
 
 
@@ -13,9 +14,9 @@ def default_profile_env(monkeypatch):
     """Đặt profile `default` và xóa cache để get_profile() đọc lại config/domains/default."""
     monkeypatch.setattr(settings, "DOMAIN_PROFILE", "default")
     monkeypatch.setattr(settings, "VECTOR_TABLE_NAME", None)
-    get_profile.cache_clear()
+    clear_profile_cache()
     yield
-    get_profile.cache_clear()
+    clear_profile_cache()
 
 
 def test_database_override_changes_only_database_name(monkeypatch):

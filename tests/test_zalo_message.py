@@ -8,6 +8,7 @@ import app.domain.schema_factory as schema_factory
 from app.core.config import settings
 from app.channels.formatting import result_to_text
 from app.domain import profile as profile_module
+from app.domain.registry import clear_profile_cache
 from app.domain.profile import get_profile
 from app.schemas.answer import AnswerBase
 from app.services.zalo_message import (
@@ -220,7 +221,7 @@ def test_medical_sources_keep_legacy_format_without_repository_link(monkeypatch)
         "DOMAIN_PROFILE_DIR",
         str(repo_root / "config" / "domains"),
     )
-    profile_module.get_profile.cache_clear()
+    clear_profile_cache()
     try:
         profile = formatting.get_profile()
         result = _result(sources=["Tài liệu y khoa"])
@@ -233,7 +234,7 @@ def test_medical_sources_keep_legacy_format_without_repository_link(monkeypatch)
         assert profile.citation.document_label is None
         assert profile.citation.document_url is None
     finally:
-        profile_module.get_profile.cache_clear()
+        clear_profile_cache()
 
 
 def test_format_only_lists_unique_non_empty_sources_in_order():

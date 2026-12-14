@@ -9,6 +9,7 @@ from pydantic import ValidationError
 
 from app.core.config import settings
 from app.domain import profile as profile_module
+from app.domain.registry import clear_profile_cache
 
 _DOMAIN_SPECIFIC_TERMS = (
     "y tế",
@@ -70,9 +71,9 @@ def profile_config(tmp_path, monkeypatch):
     write_profile()
     monkeypatch.setattr(settings, "DOMAIN_PROFILE", "test")
     monkeypatch.setattr(settings, "DOMAIN_PROFILE_DIR", str(profile_root))
-    profile_module.get_profile.cache_clear()
+    clear_profile_cache()
     yield profile_path, prompt_path, write_profile
-    profile_module.get_profile.cache_clear()
+    clear_profile_cache()
 
 
 @pytest.fixture
@@ -80,9 +81,8 @@ def default_domain_profile(monkeypatch):
     from app.domain import schema_factory
 
     def clear_profile_caches():
-        profile_module.get_profile.cache_clear()
-        schema_factory.get_answer_model.cache_clear()
-        schema_factory.get_response_model.cache_clear()
+        clear_profile_cache()
+        schema_factory.clear_model_caches()
 
     clear_profile_caches()
     monkeypatch.setattr(settings, "DOMAIN_PROFILE", "default")
@@ -183,7 +183,7 @@ def test_get_profile_reads_source_dir_from_each_profile(profile_config, monkeypa
 
     first_profile = profile_module.get_profile()
     monkeypatch.setattr(settings, "DOMAIN_PROFILE", "second")
-    profile_module.get_profile.cache_clear()
+    clear_profile_cache()
     second_profile = profile_module.get_profile()
 
     assert first_profile.ingest.source_dir == "data/first-profile"
@@ -345,11 +345,11 @@ def test_liturgy_profile_loads_requested_configuration(monkeypatch):
     domain_root = Path(__file__).resolve().parents[1] / "config" / "domains"
     monkeypatch.setattr(settings, "DOMAIN_PROFILE", "liturgy")
     monkeypatch.setattr(settings, "DOMAIN_PROFILE_DIR", str(domain_root))
-    profile_module.get_profile.cache_clear()
+    clear_profile_cache()
     try:
         profile = profile_module.get_profile()
     finally:
-        profile_module.get_profile.cache_clear()
+        clear_profile_cache()
 
     assert profile.name == "liturgy"
     assert profile.vector_table == "liturgy_documents"
@@ -387,11 +387,11 @@ def test_medical_disclaimer_is_not_an_answer_schema_field(monkeypatch):
     domain_root = Path(__file__).resolve().parents[1] / "config" / "domains"
     monkeypatch.setattr(settings, "DOMAIN_PROFILE", "medical")
     monkeypatch.setattr(settings, "DOMAIN_PROFILE_DIR", str(domain_root))
-    profile_module.get_profile.cache_clear()
+    clear_profile_cache()
     try:
         profile = profile_module.get_profile()
     finally:
-        profile_module.get_profile.cache_clear()
+        clear_profile_cache()
 
     assert set(profile.answer_schema) == {"recommended_dosage"}
     assert profile.citation == profile_module.CitationConfig()
@@ -401,11 +401,11 @@ def test_default_profile_loads_successfully_from_disk(monkeypatch):
     domain_root = Path(__file__).resolve().parents[1] / "config" / "domains"
     monkeypatch.setattr(settings, "DOMAIN_PROFILE", "default")
     monkeypatch.setattr(settings, "DOMAIN_PROFILE_DIR", str(domain_root))
-    profile_module.get_profile.cache_clear()
+    clear_profile_cache()
     try:
         profile = profile_module.get_profile()
     finally:
-        profile_module.get_profile.cache_clear()
+        clear_profile_cache()
 
     assert profile.name == "default"
     assert profile.display_name == "Trợ lý tài liệu"
