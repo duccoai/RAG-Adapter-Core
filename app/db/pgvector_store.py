@@ -3,6 +3,7 @@ import asyncpg
 from pgvector.asyncpg import register_vector
 from app.core.config import settings, validate_sql_identifier
 from app.core.exceptions import AppBaseException
+from app.domain.profile import get_profile
 
 # TẦNG 1 - BIẾN DÙNG CHUNG CỦA LỚP LƯU TRỮ VECTOR
 # Giữ 1 Connection Pool dùng chung cho toàn bộ thao tác DB để không phải mở/đóng kết nối liên tục
@@ -55,6 +56,7 @@ async def close_db_pool() -> None:
 async def init_vector_db() -> None:
     """Khởi tạo extension vector, bảng lưu trữ và chỉ mục HNSW"""
     table_name, chunk_key_idx, hnsw_idx = _get_table_and_indexes()
+    domain_idx = validate_sql_identifier(f"idx_{table_name}_domain")
 
     # Mở 1 kết nối lẻ trước để tạo extension vector (tránh xung đột khi pool đăng ký kiểu vector)
     raw_conn = await asyncpg.connect(_get_asyncpg_dsn())
@@ -72,9 +74,17 @@ async def init_vector_db() -> None:
                 id BIGSERIAL PRIMARY KEY,
                 content TEXT NOT NULL,
                 metadata JSONB NOT NULL,
-                embedding vector({settings.EMBEDDING_DIMENSIONS}) NOT NULL
+                embedding vector({settings.EMBEDDING_DIMENSIONS}) NOT NULL,
+                domain TEXT NOT NULL DEFAULT 'default'
             );
             """
+        )
+
+        await conn.execute(
+            f"ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS domain TEXT NOT NULL DEFAULT 'default';"
+        )
+        await conn.execute(
+            f"CREATE INDEX IF NOT EXISTS {domain_idx} ON {table_name} (domain);"
         )
 
         # chunk_key = "<source>:<chunk_index>" giúp chạy lại script upsert đúng bản ghi, không nhân đôi dữ liệu
@@ -101,24 +111,27 @@ async def init_vector_db() -> None:
 
 # TẦNG 4 - GHI / UPSERT DỮ LIỆU VECTOR VÀO DB (LUỒNG NẠP OFFLINE)
 _UPSERT_CHUNK_SQL = """
-    INSERT INTO {table_name} (content, metadata, embedding, chunk_key)
-    VALUES ($1, $2::jsonb, $3, $4)
+    INSERT INTO {table_name} (content, metadata, embedding, chunk_key, domain)
+    VALUES ($1, $2::jsonb, $3, $4, $5)
     ON CONFLICT (chunk_key) DO UPDATE SET
         content = EXCLUDED.content,
         metadata = EXCLUDED.metadata,
-        embedding = EXCLUDED.embedding
+        embedding = EXCLUDED.embedding,
+        domain = EXCLUDED.domain
 """
 
 
 # Gom chunk + vector thành bản ghi đúng thứ tự cột của câu upsert
 def _build_chunk_records(chunks: list[dict], embeddings: list[list[float]]) -> list[tuple]:
-    """Chuyển chunks và vectors thành list tuple (content, metadata, embedding, chunk_key)"""
+    """Chuyển chunks và vectors thành list tuple (content, metadata, embedding, chunk_key, domain)"""
+    domain = get_profile().name
     return [
         (
             item["content"],
             json.dumps(item["metadata"], ensure_ascii=False),
             emb,  # Truyền trực tiếp list[float] nhờ đã register_vector ở init_conn
             f"{item['metadata']['source']}:{item['metadata']['chunk_index']}",
+            domain,
         )
         for item, emb in zip(chunks, embeddings)
     ]
@@ -187,14 +200,16 @@ async def replace_source_chunks(
     records = _build_chunk_records(chunks, embeddings)
     table_name, _, _ = _get_table_and_indexes()
     upsert_chunk_sql = _UPSERT_CHUNK_SQL.format(table_name=table_name)
+    domain = get_profile().name
     pool = await get_db_pool()
 
     async with pool.acquire() as conn:
         # Xóa và ghi cùng một connection, cùng một transaction: hoặc thành công toàn bộ, hoặc không thay đổi gì
         async with conn.transaction():
             delete_status = await conn.execute(
-                f"DELETE FROM {table_name} WHERE metadata->>'source' = $1;",
+                f"DELETE FROM {table_name} WHERE metadata->>'source' = $1 AND domain = $2;",
                 source,
+                domain,
             )
             for i in range(0, len(records), db_batch_size):
                 await conn.executemany(
@@ -232,8 +247,13 @@ async def search_similar_vectors(
                     1 - (embedding <=> $1) AS similarity
                 FROM {table_name}
                 WHERE 1 - (embedding <=> $1) >= $2
+                    AND domain = $3
             """.format(table_name=table_name)
-            params: list = [query_vector, similarity_threshold]  # Truyền trực tiếp list[float]
+            params: list = [
+                query_vector,
+                similarity_threshold,
+                get_profile().name,
+            ]  # Truyền trực tiếp list[float]
 
             # Nếu có lọc theo category trong JSONB metadata thì nối thêm điều kiện WHERE an toàn theo tham số
             if category_filter:

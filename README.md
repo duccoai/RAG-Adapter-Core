@@ -240,7 +240,7 @@ Có thể chuyển sang miền dữ liệu mới bằng cấu hình, không cầ
    python scripts/ingest_pdfs.py
    ```
 
-   `migrate.py` áp dụng migration lịch sử chat; ingestion tự tạo bảng vector theo profile rồi nạp PDF. Nếu chạy toàn bộ bằng Docker, dùng `docker compose up -d --build` để đưa profile mới vào image, sau đó chạy `docker compose exec app python scripts/migrate.py` và `docker compose exec app python scripts/ingest_pdfs.py`.
+   `migrate.py` áp dụng migration lịch sử chat và cột `domain` cho bảng vector của profile đang chọn; ingestion tự tạo bảng vector trên DB mới. Với dữ liệu vector cũ, truyền đúng miền đang có trong DB, ví dụ `python scripts/migrate.py --backfill-domain medical` hoặc `--backfill-domain liturgy`, trước khi chạy ứng dụng/ingestion. Nếu chạy toàn bộ bằng Docker, dùng `docker compose up -d --build` rồi chạy lệnh migration tương ứng qua `docker compose exec app python scripts/migrate.py` và ingestion.
 
 ---
 
@@ -344,7 +344,7 @@ Tại lần chạy gần nhất đã xác minh, `pytest` có 2 test đang lỗi,
 - Endpoint `/api/v1/chat` chưa có xác thực. `user_id` do client tự khai báo và chưa được xác minh.
 - Prompt hệ thống, từ khóa cấp cứu và câu cảnh báo y tế hiện được viết cứng trong `rag_engine.py`. Muốn dùng cho miền khác cần sửa các phần này, chưa có cấu hình tách riêng.
 - Guardrail cấp cứu dựa trên khớp từ khóa, chưa chuẩn hóa tiếng Việt không dấu hoặc viết tắt.
-- Chưa có migration schema. Thay đổi bảng hoặc số chiều vector phải xử lý thủ công.
+- Thay đổi schema vector, ngoài migration cột `domain`, hoặc số chiều vector vẫn cần xử lý thủ công.
 - Nạp tài liệu chỉ qua script CLI, không có endpoint quản trị.
 
 ---

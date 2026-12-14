@@ -41,6 +41,11 @@ def test_get_table_and_indexes_rejects_overlong_index_name(monkeypatch):
 @pytest.mark.asyncio
 async def test_vectorstore_sql_uses_configured_table_and_indexes(monkeypatch):
     monkeypatch.setattr(settings, "VECTOR_TABLE_NAME", "liturgy_documents")
+    monkeypatch.setattr(
+        pgvector_store,
+        "get_profile",
+        lambda: SimpleNamespace(name="liturgy"),
+    )
 
     raw_connection = MagicMock()
     raw_connection.execute = AsyncMock()
@@ -75,13 +80,14 @@ async def test_vectorstore_sql_uses_configured_table_and_indexes(monkeypatch):
         [{"content": "text", "metadata": {"source": "sample.pdf", "chunk_index": 0}}],
         [[0.1]],
     )
-    await search_similar_vectors([0.1])
+    await search_similar_vectors([0.1], category_filter="test")
 
     executed_sql = [call.args[0] for call in connection.execute.await_args_list]
     insert_sql = connection.executemany.await_args.args[0]
     select_sql = connection.fetch.await_args.args[0]
 
     assert any("CREATE TABLE IF NOT EXISTS liturgy_documents" in sql for sql in executed_sql)
+    assert any("domain TEXT NOT NULL DEFAULT 'default'" in sql for sql in executed_sql)
     assert any(
         "CREATE UNIQUE INDEX IF NOT EXISTS idx_liturgy_documents_chunk_key" in sql
         and "ON liturgy_documents" in sql
@@ -92,8 +98,28 @@ async def test_vectorstore_sql_uses_configured_table_and_indexes(monkeypatch):
         and "ON liturgy_documents" in sql
         for sql in executed_sql
     )
+    assert any(
+        "ADD COLUMN IF NOT EXISTS domain TEXT NOT NULL DEFAULT 'default'" in sql
+        for sql in executed_sql
+    )
+    assert any(
+        "CREATE INDEX IF NOT EXISTS idx_liturgy_documents_domain" in sql
+        and "ON liturgy_documents (domain)" in sql
+        for sql in executed_sql
+    )
     assert "INSERT INTO liturgy_documents" in insert_sql
+    assert "domain" in insert_sql
+    assert connection.executemany.await_args.args[1][0][-1] == "liturgy"
     assert "FROM liturgy_documents" in select_sql
+    assert "domain = $3" in select_sql
+    assert "metadata->>'category' = $4" in select_sql
+    assert connection.fetch.await_args.args[1:] == (
+        [0.1],
+        0.5,
+        "liturgy",
+        "test",
+        3,
+    )
 
 
 @pytest.mark.asyncio

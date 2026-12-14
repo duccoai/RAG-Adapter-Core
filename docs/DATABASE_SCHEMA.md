@@ -40,6 +40,7 @@ erDiagram
         text content "NOT NULL, chunk đã gắn breadcrumb"
         jsonb metadata "NOT NULL, source, chunk_index, headers, category"
         vector embedding "NOT NULL, 768 chiều"
+        text domain "NOT NULL, DEFAULT 'default'"
         text chunk_key UK "UNIQUE INDEX, source:chunk_index"
     }
 ```
@@ -56,6 +57,7 @@ Không có quan hệ khóa ngoại. Bảng `medical_documents` không tham chi�
 | `content` | `TEXT` | NOT NULL | `item["content"]` | Chunk đã gắn `Tiêu đề: ...` và `Nội dung: ...` |
 | `metadata` | `JSONB` | NOT NULL | `json.dumps(item["metadata"], ensure_ascii=False)` | Xem mục 5 |
 | `embedding` | `vector(768)` | NOT NULL | Kết quả `embed_documents` | Số chiều lấy từ `settings.EMBEDDING_DIMENSIONS` |
+| `domain` | `TEXT` | NOT NULL, DEFAULT `'default'` | Tên domain profile đang hoạt động | Phân vùng dữ liệu theo miền |
 | `chunk_key` | `TEXT` | Nullable, có UNIQUE INDEX | `"{source}:{chunk_index}"` | Khóa upsert |
 
 Lưu ý: `chunk_key` được thêm bằng `ALTER TABLE ... ADD COLUMN IF NOT EXISTS`, nên cột này **không** có NOT NULL. Tính duy nhất được đảm bảo bởi index `idx_medical_documents_chunk_key`, không phải bởi định nghĩa cột.
@@ -91,6 +93,7 @@ Không có khóa `page`. Vì vậy nhánh hiển thị "Trang N" trong `_format_
 | (PK) | B-tree | `id` | - | Khóa chính |
 | `idx_medical_documents_chunk_key` | B-tree UNIQUE | `chunk_key` | - | Hỗ trợ `ON CONFLICT (chunk_key) DO UPDATE` |
 | `idx_medical_documents_embedding_hnsw` | HNSW | `embedding vector_cosine_ops` | `m = 16`, `ef_construction = 64` | Tìm kiếm láng giềng gần nhất theo cosine |
+| `idx_medical_documents_domain` | B-tree | `domain` | - | Lọc bản ghi theo domain |
 
 Tham số truy vấn HNSW: `SET LOCAL hnsw.ef_search = 64`, đặt trong transaction của `search_similar_vectors`.
 
@@ -103,13 +106,15 @@ Tham số truy vấn HNSW: `SET LOCAL hnsw.ef_search = 64`, đặt trong transac
 | Truy vấn | Hàm | Kiểu |
 |---|---|---|
 | Tạo extension, bảng, index | `init_vector_db` | DDL, `IF NOT EXISTS` |
-| Upsert chunk | `insert_chunks_with_embeddings` | `executemany`, `INSERT ... ON CONFLICT (chunk_key) DO UPDATE SET content, metadata, embedding` |
-| Tìm kiếm tương đồng | `search_similar_vectors` | `1 - (embedding <=> $1) AS similarity`, `WHERE similarity >= $2`, `ORDER BY embedding <=> $1 LIMIT $n` |
-| Xóa theo file | `scripts/ingest_pdfs.py` -> `delete_existing_source` | `DELETE FROM medical_documents WHERE metadata->>'source' = $1` |
+| Upsert chunk | `insert_chunks_with_embeddings` | `executemany`, `INSERT ... ON CONFLICT (chunk_key) DO UPDATE SET content, metadata, embedding, domain` |
+| Tìm kiếm tương đồng | `search_similar_vectors` | `WHERE similarity >= $2 AND domain = $3`, `ORDER BY embedding <=> $1 LIMIT $n` |
+| Xóa và thay thế chunk theo file | `replace_source_chunks` | Xóa theo `metadata->>'source' = $1 AND domain = $2` trong transaction |
 
 Toán tử `<=>` là cosine distance. `similarity = 1 - distance`, nên giá trị càng gần 1 càng giống.
 
 Mọi tham số truy vấn đều dùng placeholder `$n`. Tên cột và toán tử được nối cứng trong chuỗi SQL, không đến từ người dùng.
+
+Migration `002_domain_column.sql` thêm cột và index cho bảng vector được chọn bởi profile hiện tại. Với bảng đã có dữ liệu, chạy `python scripts/migrate.py --backfill-domain medical` hoặc `--backfill-domain liturgy` theo miền thực tế; nếu không chỉ định, dữ liệu cũ giữ giá trị mặc định `default`.
 
 ---
 

@@ -1,4 +1,5 @@
-from unittest.mock import AsyncMock
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
@@ -78,3 +79,37 @@ async def test_replace_with_no_chunks_keeps_existing_data(monkeypatch):
 
     assert result == (0, 0)
     get_pool_mock.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_replace_scopes_delete_and_upsert_to_active_domain(monkeypatch):
+    connection = MagicMock()
+    connection.execute = AsyncMock(return_value="DELETE 1")
+    connection.executemany = AsyncMock()
+    connection.transaction.return_value.__aenter__ = AsyncMock(return_value=None)
+    connection.transaction.return_value.__aexit__ = AsyncMock(return_value=False)
+
+    connection_context = MagicMock()
+    connection_context.__aenter__ = AsyncMock(return_value=connection)
+    connection_context.__aexit__ = AsyncMock(return_value=False)
+    pool = MagicMock()
+    pool.acquire.return_value = connection_context
+
+    monkeypatch.setattr(pgvector_store, "get_db_pool", AsyncMock(return_value=pool))
+    monkeypatch.setattr(
+        pgvector_store,
+        "get_profile",
+        lambda: SimpleNamespace(name="medical"),
+    )
+
+    result = await pgvector_store.replace_source_chunks(
+        source="a.pdf",
+        chunks=_chunks("a.pdf", 1),
+        embeddings=[[0.1, 0.2]],
+    )
+
+    delete_call = connection.execute.await_args
+    assert "domain = $2" in delete_call.args[0]
+    assert delete_call.args[1:] == ("a.pdf", "medical")
+    assert connection.executemany.await_args.args[1][0][-1] == "medical"
+    assert result == (1, 1)
