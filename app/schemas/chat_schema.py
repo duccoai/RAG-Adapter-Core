@@ -5,6 +5,7 @@ class ChatRequest(BaseModel):
     user_id: str = Field(..., min_length=1, description="ID định danh người dùng")
     message: str = Field(..., min_length=2, max_length=1000, description="Nội dung yêu cầu")
     category: str | None = Field(default=None, description="Danh mục nội dung cần truy xuất (nếu có)")
+    domain: str | None = Field(default=None, description="Tên miền (domain) yêu cầu xử lý")
 
 
 

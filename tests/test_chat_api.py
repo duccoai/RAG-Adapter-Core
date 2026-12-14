@@ -297,6 +297,39 @@ def test_reset_only_clears_http_namespaced_memory_key(client, monkeypatch):
     clear_history.assert_awaited_once_with("http:telegram:1")
 
 
+def test_chat_domain_validation_and_context(configure_chat_profile, monkeypatch):
+    domain_root = Path(__file__).resolve().parents[1] / "config" / "domains"
+    configure_chat_profile("medical", domain_root)
+    monkeypatch.setattr(settings, "CHAT_API_KEY", SecretStr(API_KEY))
+    answer = AsyncMock(
+        return_value=SimpleNamespace(
+            answer="answer",
+            sources=[],
+            disclaimer="",
+            urgency_flag=False,
+        )
+    )
+    monkeypatch.setattr(chat_api, "answer_with_memory", answer)
+    monkeypatch.setattr(chat_api, "save_chat_turn", AsyncMock())
+
+    with _create_client() as test_client:
+        # 1. Invalid domain returns 422
+        res_invalid = test_client.post(
+            CHAT_URL,
+            headers={"X-API-Key": API_KEY},
+            json={"user_id": "user-1", "message": "question", "domain": "nonexistent"},
+        )
+        assert res_invalid.status_code == 422
+
+        # 2. Valid explicit domain uses domain_context
+        res_valid = test_client.post(
+            CHAT_URL,
+            headers={"X-API-Key": API_KEY},
+            json={"user_id": "user-1", "message": "question", "domain": "liturgy"},
+        )
+        assert res_valid.status_code == 200
+        assert answer.await_args is not None
+
 def test_reset_does_not_report_success_when_storage_delete_fails(client, monkeypatch):
     monkeypatch.setattr(settings, "CHAT_API_KEY", SecretStr(API_KEY))
     redis = SimpleNamespace(delete=AsyncMock(return_value=1))
