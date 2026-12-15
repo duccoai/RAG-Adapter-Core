@@ -15,9 +15,9 @@ class EmergencyConfig(BaseModel):
     source: str | None = None
 
     @model_validator(mode="after")
-    def require_message_and_source_for_keywords(self):
-        if self.keywords and (self.message is None or self.source is None):
-            raise ValueError("Emergency message and source are required when keywords are set")
+    def require_message_for_keywords(self):
+        if self.keywords and self.message is None:
+            raise ValueError("Emergency message is required when keywords are set")
         return self
 
 

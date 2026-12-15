@@ -62,9 +62,11 @@ def check_input_guardrail(query: str) -> AnswerBase | None:
     profile = get_profile()
     query_lower = query.lower()
     if any(keyword in query_lower for keyword in profile.emergency.keywords):
+        # Cảnh báo cấp cứu chỉ kèm nguồn khi profile khai báo nguồn thật; không có thì để rỗng
+        emergency_sources = [profile.emergency.source] if profile.emergency.source else []
         return get_answer_model()(
             answer=profile.emergency.message,
-            sources=[profile.emergency.source],
+            sources=emergency_sources,
             urgency_flag=True,
         )
     return None

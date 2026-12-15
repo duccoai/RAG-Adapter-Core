@@ -25,7 +25,6 @@ emergency:
     - đau ngực dữ dội
     - nôn ra máu
   message: "CẢNH BÁO KHẨN CẤP: Tình trạng bạn mô tả có nguy cơ đe dọa tính mạng. Hãy gọi ngay cấp cứu 115 hoặc đưa người bệnh đến cơ sở y tế gần nhất ngay lập tức!"
-  source: "Quy trình Sơ cấp cứu Khẩn cấp - Bộ Y tế"
 
 messages:
   no_context: "Xin lỗi, cơ sở dữ liệu y khoa hiện tại của tôi chưa có thông tin chính thức về vấn đề bạn đang hỏi. Bạn vui lòng tham khảo ý kiến trực tiếp của bác sĩ hoặc dược sĩ chuyên môn để được tư vấn chính xác."
