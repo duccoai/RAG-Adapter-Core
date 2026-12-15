@@ -151,7 +151,7 @@ def test_rewrite_query_timeout_is_bounded_by_remaining_deadline(monkeypatch):
         )
     elapsed = rag_engine.time.monotonic() - started
 
-    assert result == "Câu hỏi gốc"
+    assert result == "lịch sử Câu hỏi gốc"
     assert elapsed < 0.15
     mock_generate.assert_awaited_once()
 
@@ -204,7 +204,7 @@ def test_rewrite_query_falls_back_when_deadline_has_expired(monkeypatch):
             )
         )
 
-    assert result == "Câu hỏi gốc"
+    assert result == "lịch sử Câu hỏi gốc"
     mock_generate.assert_not_awaited()
 
 
@@ -236,7 +236,7 @@ def test_rewrite_query_falls_back_for_empty_or_long_output(monkeypatch, response
             rag_engine.rewrite_query("Câu hỏi gốc", [{"role": "user", "content": "lịch sử"}])
         )
 
-    assert result == "Câu hỏi gốc"
+    assert result == "lịch sử Câu hỏi gốc"
 
 
 @pytest.mark.parametrize("error", [_api_error(429), TimeoutError("timed out")])
@@ -248,8 +248,33 @@ def test_rewrite_query_falls_back_immediately_on_error(monkeypatch, error):
             rag_engine.rewrite_query("Câu hỏi gốc", [{"role": "user", "content": "lịch sử"}])
         )
 
-    assert result == "Câu hỏi gốc"
+    assert result == "lịch sử Câu hỏi gốc"
     mock_generate.assert_awaited_once()
+
+
+def test_rewrite_fallback_combines_latest_user_question_with_current_query(monkeypatch):
+    monkeypatch.setattr(rag_engine.settings, "QUERY_REWRITE_ENABLED", True)
+    history = [
+        {"role": "user", "content": "Nhà thờ Đức Bà có lễ tiếng Anh lúc mấy giờ?"},
+        {"role": "assistant", "content": "Chúa Nhật lúc 09:30."},
+    ]
+    mock_generate = AsyncMock(side_effect=TimeoutError("timed out"))
+    with patch.object(rag_engine.client.aio.models, "generate_content", mock_generate):
+        result = asyncio.run(rag_engine.rewrite_query("Còn giờ lễ Chúa Nhật ở đó?", history))
+
+    assert result == (
+        "Nhà thờ Đức Bà có lễ tiếng Anh lúc mấy giờ? Còn giờ lễ Chúa Nhật ở đó?"
+    )
+
+
+def test_rewrite_fallback_keeps_query_when_history_has_no_user_message(monkeypatch):
+    monkeypatch.setattr(rag_engine.settings, "QUERY_REWRITE_ENABLED", True)
+    history = [{"role": "assistant", "content": "Xin chào."}]
+    mock_generate = AsyncMock(side_effect=TimeoutError("timed out"))
+    with patch.object(rag_engine.client.aio.models, "generate_content", mock_generate):
+        result = asyncio.run(rag_engine.rewrite_query("Câu hỏi gốc", history))
+
+    assert result == "Câu hỏi gốc"
 
 
 def test_invalid_response_schema_raises_non_retryable_error():

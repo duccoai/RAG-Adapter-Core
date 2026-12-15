@@ -203,12 +203,32 @@ def resolve_similarity_threshold(similarity_threshold: float | None = None) -> f
     return get_profile().retrieval.similarity_threshold
 
 
+def _fallback_retrieval_query(query: str, history: list[dict[str, str]]) -> str:
+    """Không viết lại được: truy xuất bằng câu hỏi trước của người dùng + câu hiện tại (không cần LLM)."""
+    previous_question = next(
+        (
+            str(item.get("content", "")).strip()
+            for item in reversed(history)
+            if item.get("role") == "user" and str(item.get("content", "")).strip()
+        ),
+        "",
+    )
+    if not previous_question:
+        return query
+    combined = f"{previous_question} {query}"
+    if len(combined) > MAX_REWRITTEN_QUERY_CHARS:
+        logger.warning("Câu hỏi ghép fallback quá dài, dùng câu hỏi hiện tại")
+        return query
+    logger.info("Kích hoạt fallback truy xuất: ghép câu hỏi trước với câu hiện tại")
+    return combined
+
+
 async def rewrite_query(
     query: str,
     history: list[dict[str, str]] | None,
     deadline: float | None = None,
 ) -> str:
-    """Viết lại câu hỏi nối tiếp để truy xuất độc lập; lỗi thì giữ nguyên câu hỏi gốc."""
+    """Viết lại câu hỏi nối tiếp để truy xuất độc lập; lỗi thì dùng fallback ghép câu hỏi trước."""
     if not history or not settings.QUERY_REWRITE_ENABLED:
         return query
 
@@ -217,7 +237,7 @@ async def rewrite_query(
         timeout = min(timeout, deadline - time.monotonic())
     if timeout <= 0:
         logger.warning("Không đủ thời gian trong deadline để viết lại câu hỏi")
-        return query
+        return _fallback_retrieval_query(query, history)
 
     model = next(
         (name for name in reversed(LLM_MODELS) if "lite" in name.casefold()),
@@ -225,7 +245,7 @@ async def rewrite_query(
     )
     if model is None:
         logger.warning("Không có model LLM để viết lại câu hỏi")
-        return query
+        return _fallback_retrieval_query(query, history)
 
     prompt = (
         f"{_format_history(history)}"
@@ -258,14 +278,14 @@ async def rewrite_query(
             getattr(exc, "code", None),
             exc,
         )
-        return query
+        return _fallback_retrieval_query(query, history)
 
     if not rewritten_query or len(rewritten_query) > MAX_REWRITTEN_QUERY_CHARS:
         logger.warning(
             "Kết quả viết lại câu hỏi rỗng hoặc quá dài (length=%d)",
             len(rewritten_query),
         )
-        return query
+        return _fallback_retrieval_query(query, history)
     return rewritten_query
 
 
