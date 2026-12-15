@@ -377,7 +377,9 @@ def test_liturgy_profile_loads_requested_configuration(monkeypatch):
         ),
     )
     assert "24 giờ (HH:MM)" in profile.system_instruction
-    assert "Thứ Bảy sau 16:00" in profile.system_instruction
+    assert "Thứ Bảy sau 16:00" not in profile.system_instruction
+    assert "không có thông tin về nội dung này" in profile.system_instruction
+    assert "kiến thức bên ngoài" in profile.system_instruction
     assert profile.system_instruction.strip()
     assert "phụng vụ" in profile.system_instruction.lower()
     assert "y tế" not in profile.system_instruction.lower()
