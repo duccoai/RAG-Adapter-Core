@@ -3,8 +3,9 @@
 - Evaluation sets live under `eval/<DOMAIN_PROFILE>/`; the medical sets are in `eval/medical/`.
 - `eval/medical/dev.jsonl` is the tuning/development set. Use it to adjust retrieval and prompt parameters.
 - `eval/medical/test.jsonl` is the hold-out set. Keep it separate from tuning and use it only for final evaluation.
-- The two sets contain 40 and 20 questions respectively (60 total), covering 15 examples per question type: `direct`, `paraphrase`, `no_diacritics_abbreviation`, and `out_of_scope`.
-- Each JSONL line has `question`, `question_type`, `answerable`, and `expected_sections`. The latter is a list of document section titles; it is empty when `answerable` is `false`. Labels intentionally use section names, not chunk positions.
+- The dev set has 40 questions (10 per type) and the test set has 32 (8 per type), covering `direct`, `paraphrase`, `no_diacritics_abbreviation`, and `out_of_scope`.
+- Each JSONL line has `question`, `question_type`, `expected_scope` (`lookup`, `listing`, or `count`), `answerable`, `expected_sections`, `reference_answer`, and `evidence_quote`. `out_of_scope` rows also carry `out_of_scope_reason`. `expected_sections` is a list of document section titles; it is empty when `answerable` is `false`. Labels intentionally use section names, not chunk positions. `reference_answer` and `evidence_quote` were checked against `data/raw_pdfs/medical/Triệu-chứng-bệnh-ở-nhà-thuốc.pdf`.
+- `eval/medical/multiturn.jsonl` holds 10 follow-up questions (8 answerable, 2 out of scope). Each row has a `history` list of `user`/`assistant` turns.
 
 To validate the files with Python:
 
