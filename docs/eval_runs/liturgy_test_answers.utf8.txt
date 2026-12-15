@@ -1,0 +1,367 @@
+﻿.\.venv\Scripts\python.exe : Domain profile 'default' has no emergency keywords.
+At line:1 char:32
++ ... ='liturgy'; .\.venv\Scripts\python.exe scripts/evaluate.py --split te ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (Domain profile ...gency keywords.:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+Domain profile 'liturgy' has no emergency keywords.
+Lß╗ùi gß╗ìi Gemini API (model=gemini-3.8-flash, code=429, status=RESOURCE_EXHAUSTED): You exceeded your current quota, 
+please check your plan and billing details. For more information on this error, head to: 
+https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: 
+https://aistudio.google.com/rate-limit. 
+* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 20, model: 
+gemini-3.8-flash, description: Generate content requests per day limit exceeded on Free Tier. See 
+https://aistudio.google.com/docs/rate-limits.
+Please retry in 22h44.222453026s.
+Model gemini-3.8-flash trß║ú lß╗ùi (code=429), chuyß╗ân sang model dß╗▒ ph├▓ng gemini-3.5-flash-lite
+Lß╗ùi gß╗ìi Gemini API (model=gemini-3.8-flash, code=429, status=RESOURCE_EXHAUSTED): You exceeded your current quota, 
+please check your plan and billing details. For more information on this error, head to: 
+https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: 
+https://aistudio.google.com/rate-limit. 
+* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 20, model: 
+gemini-3.8-flash, description: Generate content requests per day limit exceeded on Free Tier. See 
+https://aistudio.google.com/docs/rate-limits.
+Please retry in 22h42.16428987s.
+Model gemini-3.8-flash trß║ú lß╗ùi (code=429), chuyß╗ân sang model dß╗▒ ph├▓ng gemini-3.5-flash-lite
+Lß╗ùi gß╗ìi Gemini API (model=gemini-3.8-flash, code=429, status=RESOURCE_EXHAUSTED): You exceeded your current quota, 
+please check your plan and billing details. For more information on this error, head to: 
+https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: 
+https://aistudio.google.com/rate-limit. 
+* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 20, model: 
+gemini-3.8-flash, description: Generate content requests per day limit exceeded on Free Tier. See 
+https://aistudio.google.com/docs/rate-limits.
+Please retry in 22h40.127535774s.
+Model gemini-3.8-flash trß║ú lß╗ùi (code=429), chuyß╗ân sang model dß╗▒ ph├▓ng gemini-3.5-flash-lite
+Retrying <unknown> in 0.0559 seconds as it raised ServerError: 503 UNAVAILABLE. {'error': {'code': 503, 'message': 
+'This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.', 
+'status': 'UNAVAILABLE'}}.
+Lß╗ùi gß╗ìi Gemini API (model=gemini-3.8-flash, code=429, status=RESOURCE_EXHAUSTED): You exceeded your current quota, 
+please check your plan and billing details. For more information on this error, head to: 
+https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: 
+https://aistudio.google.com/rate-limit. 
+* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 20, model: 
+gemini-3.8-flash, description: Generate content requests per day limit exceeded on Free Tier. See 
+https://aistudio.google.com/docs/rate-limits.
+Please retry in 22h29.439920389s.
+Model gemini-3.8-flash trß║ú lß╗ùi (code=429), chuyß╗ân sang model dß╗▒ ph├▓ng gemini-3.5-flash-lite
+Retrying <unknown> in 0.0056 seconds as it raised ServerError: 503 UNAVAILABLE. {'error': {'code': 503, 'message': 
+'This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.', 
+'status': 'UNAVAILABLE'}}.
+Lß╗ùi gß╗ìi Gemini API (model=gemini-3.8-flash, code=429, status=RESOURCE_EXHAUSTED): You exceeded your current quota, 
+please check your plan and billing details. For more information on this error, head to: 
+https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: 
+https://aistudio.google.com/rate-limit. 
+* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 20, model: 
+gemini-3.8-flash, description: Generate content requests per day limit exceeded on Free Tier. See 
+https://aistudio.google.com/docs/rate-limits.
+Please retry in 22h26.274864166s.
+Model gemini-3.8-flash trß║ú lß╗ùi (code=429), chuyß╗ân sang model dß╗▒ ph├▓ng gemini-3.5-flash-lite
+Lß╗ùi gß╗ìi Gemini API (model=gemini-3.8-flash, code=429, status=RESOURCE_EXHAUSTED): You exceeded your current quota, 
+please check your plan and billing details. For more information on this error, head to: 
+https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: 
+https://aistudio.google.com/rate-limit. 
+* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 20, model: 
+gemini-3.8-flash, description: Generate content requests per day limit exceeded on Free Tier. See 
+https://aistudio.google.com/docs/rate-limits.
+Please retry in 22h22.241926553s.
+Model gemini-3.8-flash trß║ú lß╗ùi (code=429), chuyß╗ân sang model dß╗▒ ph├▓ng gemini-3.5-flash-lite
+Retrying <unknown> in 0.00822 seconds as it raised ServerError: 503 UNAVAILABLE. {'error': {'code': 503, 'message': 
+'This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.', 
+'status': 'UNAVAILABLE'}}.
+Lß╗ùi gß╗ìi Gemini API (model=gemini-3.8-flash, code=429, status=RESOURCE_EXHAUSTED): You exceeded your current quota, 
+please check your plan and billing details. For more information on this error, head to: 
+https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: 
+https://aistudio.google.com/rate-limit. 
+* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 20, model: 
+gemini-3.8-flash, description: Generate content requests per day limit exceeded on Free Tier. See 
+https://aistudio.google.com/docs/rate-limits.
+Please retry in 22h16.826734895s.
+Model gemini-3.8-flash trß║ú lß╗ùi (code=429), chuyß╗ân sang model dß╗▒ ph├▓ng gemini-3.5-flash-lite
+Lß╗ùi gß╗ìi Gemini API (model=gemini-3.8-flash, code=429, status=RESOURCE_EXHAUSTED): You exceeded your current quota, 
+please check your plan and billing details. For more information on this error, head to: 
+https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: 
+https://aistudio.google.com/rate-limit. 
+* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 20, model: 
+gemini-3.8-flash, description: Generate content requests per day limit exceeded on Free Tier. See 
+https://aistudio.google.com/docs/rate-limits.
+Please retry in 22h15.400968348s.
+Model gemini-3.8-flash trß║ú lß╗ùi (code=429), chuyß╗ân sang model dß╗▒ ph├▓ng gemini-3.5-flash-lite
+Retrying <unknown> in 0.0865 seconds as it raised ServerError: 503 UNAVAILABLE. {'error': {'code': 503, 'message': 
+'This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.', 
+'status': 'UNAVAILABLE'}}.
+Lß╗ùi gß╗ìi Gemini API (model=gemini-3.8-flash, code=429, status=RESOURCE_EXHAUSTED): You exceeded your current quota, 
+please check your plan and billing details. For more information on this error, head to: 
+https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: 
+https://aistudio.google.com/rate-limit. 
+* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 20, model: 
+gemini-3.8-flash, description: Generate content requests per day limit exceeded on Free Tier. See 
+https://aistudio.google.com/docs/rate-limits.
+Please retry in 22h9.768236029s.
+Model gemini-3.8-flash trß║ú lß╗ùi (code=429), chuyß╗ân sang model dß╗▒ ph├▓ng gemini-3.5-flash-lite
+Lß╗ùi gß╗ìi Gemini API (model=gemini-3.8-flash, code=429, status=RESOURCE_EXHAUSTED): You exceeded your current quota, 
+please check your plan and billing details. For more information on this error, head to: 
+https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: 
+https://aistudio.google.com/rate-limit. 
+* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 20, model: 
+gemini-3.8-flash, description: Generate content requests per day limit exceeded on Free Tier. See 
+https://aistudio.google.com/docs/rate-limits.
+Please retry in 22h8.107091655s.
+Model gemini-3.8-flash trß║ú lß╗ùi (code=429), chuyß╗ân sang model dß╗▒ ph├▓ng gemini-3.5-flash-lite
+Retrying <unknown> in 0.0515 seconds as it raised ServerError: 503 UNAVAILABLE. {'error': {'code': 503, 'message': 
+'This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.', 
+'status': 'UNAVAILABLE'}}.
+Lß╗ùi gß╗ìi Gemini API (model=gemini-3.8-flash, code=429, status=RESOURCE_EXHAUSTED): You exceeded your current quota, 
+please check your plan and billing details. For more information on this error, head to: 
+https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: 
+https://aistudio.google.com/rate-limit. 
+* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 20, model: 
+gemini-3.8-flash, description: Generate content requests per day limit exceeded on Free Tier. See 
+https://aistudio.google.com/docs/rate-limits.
+Please retry in 22h3.862431346s.
+Model gemini-3.8-flash trß║ú lß╗ùi (code=429), chuyß╗ân sang model dß╗▒ ph├▓ng gemini-3.5-flash-lite
+Lß╗ùi gß╗ìi Gemini API (model=gemini-3.8-flash, code=429, status=RESOURCE_EXHAUSTED): You exceeded your current quota, 
+please check your plan and billing details. For more information on this error, head to: 
+https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: 
+https://aistudio.google.com/rate-limit. 
+* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 20, model: 
+gemini-3.8-flash, description: Generate content requests per day limit exceeded on Free Tier. See 
+https://aistudio.google.com/docs/rate-limits.
+Please retry in 22h2.388988327s.
+Model gemini-3.8-flash trß║ú lß╗ùi (code=429), chuyß╗ân sang model dß╗▒ ph├▓ng gemini-3.5-flash-lite
+Retrying <unknown> in 0.0671 seconds as it raised ServerError: 503 UNAVAILABLE. {'error': {'code': 503, 'message': 
+'This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.', 
+'status': 'UNAVAILABLE'}}.
+Lß╗ùi gß╗ìi Gemini API (model=gemini-3.8-flash, code=429, status=RESOURCE_EXHAUSTED): You exceeded your current quota, 
+please check your plan and billing details. For more information on this error, head to: 
+https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: 
+https://aistudio.google.com/rate-limit. 
+* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 20, model: 
+gemini-3.8-flash, description: Generate content requests per day limit exceeded on Free Tier. See 
+https://aistudio.google.com/docs/rate-limits.
+Please retry in 21h59m53.731991429s.
+Model gemini-3.8-flash trß║ú lß╗ùi (code=429), chuyß╗ân sang model dß╗▒ ph├▓ng gemini-3.5-flash-lite
+Retrying <unknown> in 0.0934 seconds as it raised ServerError: 503 UNAVAILABLE. {'error': {'code': 503, 'message': 
+'This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.', 
+'status': 'UNAVAILABLE'}}.
+Lß╗ùi gß╗ìi Gemini API (model=gemini-3.8-flash, code=429, status=RESOURCE_EXHAUSTED): You exceeded your current quota, 
+please check your plan and billing details. For more information on this error, head to: 
+https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: 
+https://aistudio.google.com/rate-limit. 
+* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 20, model: 
+gemini-3.8-flash, description: Generate content requests per day limit exceeded on Free Tier. See 
+https://aistudio.google.com/docs/rate-limits.
+Please retry in 21h59m50.47793693s.
+Model gemini-3.8-flash trß║ú lß╗ùi (code=429), chuyß╗ân sang model dß╗▒ ph├▓ng gemini-3.5-flash-lite
+Lß╗ùi gß╗ìi Gemini API (model=gemini-3.8-flash, code=429, status=RESOURCE_EXHAUSTED): You exceeded your current quota, 
+please check your plan and billing details. For more information on this error, head to: 
+https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: 
+https://aistudio.google.com/rate-limit. 
+* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 20, model: 
+gemini-3.8-flash, description: Generate content requests per day limit exceeded on Free Tier. See 
+https://aistudio.google.com/docs/rate-limits.
+Please retry in 21h59m44.307641776s.
+Model gemini-3.8-flash trß║ú lß╗ùi (code=429), chuyß╗ân sang model dß╗▒ ph├▓ng gemini-3.5-flash-lite
+Retrying <unknown> in 0.0952 seconds as it raised ServerError: 503 UNAVAILABLE. {'error': {'code': 503, 'message': 
+'This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.', 
+'status': 'UNAVAILABLE'}}.
+Lß╗ùi gß╗ìi Gemini API (model=gemini-3.5-flash-lite, code=503, status=UNAVAILABLE): This model is currently 
+experiencing high demand. Spikes in demand are usually temporary. Please try again later.
+Model gemini-3.5-flash-lite trß║ú lß╗ùi (code=503), chuyß╗ân sang model dß╗▒ ph├▓ng gemini-3.1-flash-lite
+Lß╗ùi gß╗ìi Gemini API (model=gemini-3.8-flash, code=429, status=RESOURCE_EXHAUSTED): You exceeded your current quota, 
+please check your plan and billing details. For more information on this error, head to: 
+https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: 
+https://aistudio.google.com/rate-limit. 
+* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 20, model: 
+gemini-3.8-flash, description: Generate content requests per day limit exceeded on Free Tier. See 
+https://aistudio.google.com/docs/rate-limits.
+Please retry in 21h59m40.218699735s.
+Model gemini-3.8-flash trß║ú lß╗ùi (code=429), chuyß╗ân sang model dß╗▒ ph├▓ng gemini-3.5-flash-lite
+Lß╗ùi gß╗ìi Gemini API (model=gemini-3.8-flash, code=429, status=RESOURCE_EXHAUSTED): You exceeded your current quota, 
+please check your plan and billing details. For more information on this error, head to: 
+https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: 
+https://aistudio.google.com/rate-limit. 
+* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 20, model: 
+gemini-3.8-flash, description: Generate content requests per day limit exceeded on Free Tier. See 
+https://aistudio.google.com/docs/rate-limits.
+Please retry in 21h59m38.155363985s.
+Model gemini-3.8-flash trß║ú lß╗ùi (code=429), chuyß╗ân sang model dß╗▒ ph├▓ng gemini-3.5-flash-lite
+Retrying <unknown> in 0.0199 seconds as it raised ServerError: 503 UNAVAILABLE. {'error': {'code': 503, 'message': 
+'This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.', 
+'status': 'UNAVAILABLE'}}.
+Lß╗ùi gß╗ìi Gemini API (model=gemini-3.8-flash, code=429, status=RESOURCE_EXHAUSTED): You exceeded your current quota, 
+please check your plan and billing details. For more information on this error, head to: 
+https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: 
+https://aistudio.google.com/rate-limit. 
+* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 20, model: 
+gemini-3.8-flash, description: Generate content requests per day limit exceeded on Free Tier. See 
+https://aistudio.google.com/docs/rate-limits.
+Please retry in 21h59m31.655307294s.
+Model gemini-3.8-flash trß║ú lß╗ùi (code=429), chuyß╗ân sang model dß╗▒ ph├▓ng gemini-3.5-flash-lite
+Retrying <unknown> in 0.0613 seconds as it raised ServerError: 503 UNAVAILABLE. {'error': {'code': 503, 'message': 
+'This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.', 
+'status': 'UNAVAILABLE'}}.
+Lß╗ùi gß╗ìi Gemini API (model=gemini-3.8-flash, code=429, status=RESOURCE_EXHAUSTED): You exceeded your current quota, 
+please check your plan and billing details. For more information on this error, head to: 
+https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: 
+https://aistudio.google.com/rate-limit. 
+* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 20, model: 
+gemini-3.8-flash, description: Generate content requests per day limit exceeded on Free Tier. See 
+https://aistudio.google.com/docs/rate-limits.
+Please retry in 21h59m24.59734591s.
+Model gemini-3.8-flash trß║ú lß╗ùi (code=429), chuyß╗ân sang model dß╗▒ ph├▓ng gemini-3.5-flash-lite
+Retrying <unknown> in 0.0923 seconds as it raised ServerError: 503 UNAVAILABLE. {'error': {'code': 503, 'message': 
+'This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.', 
+'status': 'UNAVAILABLE'}}.
+Lß╗ùi gß╗ìi Gemini API (model=gemini-3.8-flash, code=429, status=RESOURCE_EXHAUSTED): You exceeded your current quota, 
+please check your plan and billing details. For more information on this error, head to: 
+https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: 
+https://aistudio.google.com/rate-limit. 
+* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 20, model: 
+gemini-3.8-flash, description: Generate content requests per day limit exceeded on Free Tier. See 
+https://aistudio.google.com/docs/rate-limits.
+Please retry in 21h59m21.97546428s.
+Model gemini-3.8-flash trß║ú lß╗ùi (code=429), chuyß╗ân sang model dß╗▒ ph├▓ng gemini-3.5-flash-lite
+Retrying <unknown> in 0.0265 seconds as it raised ServerError: 503 UNAVAILABLE. {'error': {'code': 503, 'message': 
+'This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.', 
+'status': 'UNAVAILABLE'}}.
+Lß╗ùi gß╗ìi Gemini API (model=gemini-3.8-flash, code=429, status=RESOURCE_EXHAUSTED): You exceeded your current quota, 
+please check your plan and billing details. For more information on this error, head to: 
+https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: 
+https://aistudio.google.com/rate-limit. 
+* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 20, model: 
+gemini-3.8-flash, description: Generate content requests per day limit exceeded on Free Tier. See 
+https://aistudio.google.com/docs/rate-limits.
+Please retry in 21h59m18.609870447s.
+Model gemini-3.8-flash trß║ú lß╗ùi (code=429), chuyß╗ân sang model dß╗▒ ph├▓ng gemini-3.5-flash-lite
+Lß╗ùi gß╗ìi Gemini API (model=gemini-3.5-flash-lite, code=429, status=RESOURCE_EXHAUSTED): You exceeded your current 
+quota, please check your plan and billing details. For more information on this error, head to: 
+https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: 
+https://aistudio.google.com/rate-limit. 
+* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 15, model: 
+gemini-3.5-flash-lite, description: Generate content requests per minute limit exceeded on Free Tier. See 
+https://aistudio.google.com/docs/rate-limits.
+Please retry in 18.482591033s.
+Model gemini-3.5-flash-lite trß║ú lß╗ùi (code=429), chuyß╗ân sang model dß╗▒ ph├▓ng gemini-3.1-flash-lite
+Lß╗ùi gß╗ìi Gemini API (model=gemini-3.8-flash, code=429, status=RESOURCE_EXHAUSTED): You exceeded your current quota, 
+please check your plan and billing details. For more information on this error, head to: 
+https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: 
+https://aistudio.google.com/rate-limit. 
+* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 20, model: 
+gemini-3.8-flash, description: Generate content requests per day limit exceeded on Free Tier. See 
+https://aistudio.google.com/docs/rate-limits.
+Please retry in 21h59m16.704611578s.
+Model gemini-3.8-flash trß║ú lß╗ùi (code=429), chuyß╗ân sang model dß╗▒ ph├▓ng gemini-3.5-flash-lite
+Lß╗ùi gß╗ìi Gemini API (model=gemini-3.5-flash-lite, code=429, status=RESOURCE_EXHAUSTED): You exceeded your current 
+quota, please check your plan and billing details. For more information on this error, head to: 
+https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: 
+https://aistudio.google.com/rate-limit. 
+* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 15, model: 
+gemini-3.5-flash-lite, description: Generate content requests per minute limit exceeded on Free Tier. See 
+https://aistudio.google.com/docs/rate-limits.
+Please retry in 16.584044214s.
+Model gemini-3.5-flash-lite trß║ú lß╗ùi (code=429), chuyß╗ân sang model dß╗▒ ph├▓ng gemini-3.1-flash-lite
+Lß╗ùi gß╗ìi Gemini API (model=gemini-3.8-flash, code=429, status=RESOURCE_EXHAUSTED): You exceeded your current quota, 
+please check your plan and billing details. For more information on this error, head to: 
+https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: 
+https://aistudio.google.com/rate-limit. 
+* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 20, model: 
+gemini-3.8-flash, description: Generate content requests per day limit exceeded on Free Tier. See 
+https://aistudio.google.com/docs/rate-limits.
+Please retry in 21h59m14.916167933s.
+Model gemini-3.8-flash trß║ú lß╗ùi (code=429), chuyß╗ân sang model dß╗▒ ph├▓ng gemini-3.5-flash-lite
+Lß╗ùi gß╗ìi Gemini API (model=gemini-3.5-flash-lite, code=429, status=RESOURCE_EXHAUSTED): You exceeded your current 
+quota, please check your plan and billing details. For more information on this error, head to: 
+https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: 
+https://aistudio.google.com/rate-limit. 
+* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 15, model: 
+gemini-3.5-flash-lite, description: Generate content requests per minute limit exceeded on Free Tier. See 
+https://aistudio.google.com/docs/rate-limits.
+Please retry in 12.622903919s.
+Model gemini-3.5-flash-lite trß║ú lß╗ùi (code=429), chuyß╗ân sang model dß╗▒ ph├▓ng gemini-3.1-flash-lite
+Lß╗ùi gß╗ìi Gemini API (model=gemini-3.8-flash, code=429, status=RESOURCE_EXHAUSTED): You exceeded your current quota, 
+please check your plan and billing details. For more information on this error, head to: 
+https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: 
+https://aistudio.google.com/rate-limit. 
+* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 20, model: 
+gemini-3.8-flash, description: Generate content requests per day limit exceeded on Free Tier. See 
+https://aistudio.google.com/docs/rate-limits.
+Please retry in 21h58m59.594761751s.
+Model gemini-3.8-flash trß║ú lß╗ùi (code=429), chuyß╗ân sang model dß╗▒ ph├▓ng gemini-3.5-flash-lite
++-----------------------------------+---------------------------+
+| Chß╗ë sß╗æ                            | Gi├í trß╗ï                   |
++-----------------------------------+---------------------------+
+| Ng├áy chß║íy                         | 2026-12-15T17:01:01+07:00 |
+| M├ú commit                         | c28de59                   |
+| Model embedding                   | gemini-embedding-001      |
+| PostgreSQL database               | rag_db                    |
+| Tß║¡p dß╗» liß╗çu                       | eval/liturgy/test.jsonl   |
+| Query rewrite                     | tß║»t                       |
+| Ng╞░ß╗íng similarity                 | 0.640                     |
+| Sß╗æ c├óu hß╗Åi                        | 28                        |
+| Sß╗æ c├óu truy xuß║Ñt th╞░ß╗¥ng           | 4                         |
+| Hit@3 (truy xuß║Ñt th╞░ß╗¥ng)          | 100.0%                    |
+| MRR (truy xuß║Ñt th╞░ß╗¥ng)            | 1.0000                    |
+| Tß╗½ chß╗æi ─æ├║ng (tr├¬n ngo├ái phß║ím vi) | 80.0% (4/5)               |
+| Tß╗½ chß╗æi nhß║ºm (truy xuß║Ñt th╞░ß╗¥ng)   | 0.0% (0/4)                |
+| ─Éß╗Ö trß╗à p50                        | 3193.7 ms                 |
+| ─Éß╗Ö trß╗à p95                        | 9395.6 ms                 |
++-----------------------------------+---------------------------+
+
+B├ío c├ío ri├¬ng theo nh├│m:
++---------------------------------+--------+-------+-----+--------------+
+| Nh├│m                            | Sß╗æ c├óu | Hit@3 | MRR | Tß╗½ chß╗æi ─æ├║ng |
++---------------------------------+--------+-------+-----+--------------+
+| Ngo├ái miß╗ün                      | 3      | ΓÇö     | ΓÇö   | 100.0% (3/3) |
+| Nh├á thß╗¥ kh├┤ng c├│ trong t├ái liß╗çu | 2      | ΓÇö     | ΓÇö   | 50.0% (1/2)  |
++---------------------------------+--------+-------+-----+--------------+
+
+Tß╗╖ lß╗ç th├┤ng b├ío theo expected_scope:
++----------------+-------------------------+--------------+----------------+--------------------+
+| Expected scope | Mß║½u (trß║ú lß╗¥i ─æ╞░ß╗úc/tß╗òng) | C├│ th├┤ng b├ío | Count rule ─æß║ít | Count cß║ºn chß║Ñm tay |
++----------------+-------------------------+--------------+----------------+--------------------+
+| Lookup         | 4/8                     | 25.0% (1/4)  | ΓÇö              | ΓÇö                  |
+| Listing        | 11/12                   | 18.2% (2/11) | ΓÇö              | ΓÇö                  |
+| Count          | 8/8                     | 0.0% (0/8)   | 25.0% (2/8)    | 6/8                |
++----------------+-------------------------+--------------+----------------+--------------------+
+Tß╗╖ lß╗ç th├┤ng b├ío chß╗ë t├¡nh mß║½u trß║ú lß╗¥i ─æ╞░ß╗úc; lookup mß╗Ñc ti├¬u gß║ºn 0%, listing/count mß╗Ñc ti├¬u cao.
+Count rule ─æß║ít khi c├óu trß║ú lß╗¥i c├│ 'mß╗Öt sß╗æ', 'c├íc kß║┐t quß║ú t├¼m ─æ╞░ß╗úc' hoß║╖c th├┤ng b├ío giß╗¢i hß║ín; c├íc c├óu c├▓n lß║íi cß║ºn chß║Ñm thß╗º c├┤ng.
+Count cß║ºn chß║Ñm thß╗º c├┤ng (kh├┤ng tß╗▒ ─æß╗Öng kß║┐t luß║¡n ─æ├║ng/sai):
+- C├│ bao nhi├¬u khung giß╗¥ lß╗à Ch├║a Nhß║¡t ─æ╞░ß╗úc ghi cho nh├á thß╗¥ Cß║ºu Kho?: Theo t├ái liß╗çu, nh├á thß╗¥ Cß║ºu Kho c├│ 4 khung giß╗¥ lß╗à Ch├║a Nhß║¡t l├á 05:00, 07:00, 17:00 v├á 18:00.
+
+Nguß╗ôn tham khß║úo:
+- Nh├á thß╗¥ Cß║ºu Kho: https://giothanhle.net/gio-le/nha-tho-cau-kho/
+- T├ái liß╗çu tß╗òng hß╗úp (cß║¡p nhß║¡t 04/12/2026): https://github.com/duccoai/RAG-Adapter-Core/blob/2ed4913822ca9aca0fc145c957448fe7e842e0e9/data/raw_pdfs/liturgy/tra_cuu_phung_vu_tphcm.pdf
+
+Th├┤ng tin mang t├¡nh tham khß║úo; vui l├▓ng ─æß╗æi chiß║┐u vß╗¢i th├┤ng b├ío ch├¡nh thß╗⌐c cß╗ºa gi├ío xß╗⌐.
+- C? bao nhi?u khung gi? l? Ch?a Nh?t ? nh? th? B?nh Chi?u?: Xin lß╗ùi, t├┤i ch╞░a t├¼m thß║Ñy th├┤ng tin ph├╣ hß╗úp trong t├ái liß╗çu phß╗Ñng vß╗Ñ hiß╗çn c├│.
+
+Th├┤ng tin mang t├¡nh tham khß║úo; vui l├▓ng ─æß╗æi chiß║┐u vß╗¢i th├┤ng b├ío ch├¡nh thß╗⌐c cß╗ºa gi├ío xß╗⌐.
+- Nh? th? Ch?u B?nh c? bao nhi?u khung gi? l? Ch?a Nh?t?: Nh├á thß╗¥ Ch├óu B├¼nh c├│ 4 khung giß╗¥ lß╗à Ch├║a nhß║¡t, cß╗Ñ thß╗â l├á 05:00, 07:00, 16:30 v├á 18:00. Theo quy ─æß╗ïnh, tham dß╗▒ lß╗à chiß╗üu Thß╗⌐ Bß║úy sau 16:00 ─æ╞░ß╗úc t├¡nh thay cho lß╗à Ch├║a Nhß║¡t.
+
+Nguß╗ôn tham khß║úo:
+- Nh├á thß╗¥ Ch├óu B├¼nh: https://giothanhle.net/gio-le/nha-tho-chau-binh/
+- T├ái liß╗çu tß╗òng hß╗úp (cß║¡p nhß║¡t 04/12/2026): https://github.com/duccoai/RAG-Adapter-Core/blob/2ed4913822ca9aca0fc145c957448fe7e842e0e9/data/raw_pdfs/liturgy/tra_cuu_phung_vu_tphcm.pdf
+
+Th├┤ng tin mang t├¡nh tham khß║úo; vui l├▓ng ─æß╗æi chiß║┐u vß╗¢i th├┤ng b├ío ch├¡nh thß╗⌐c cß╗ºa gi├ío xß╗⌐.
+- C? bao nhi?u khung gi? l? Th? B?y ? nh? th? Th?nh Nguy?n Duy Khang?: Tß║íi nh├á thß╗¥ Th├ính Nguyß╗àn Duy Khang, c├│ 3 khung giß╗¥ lß╗à v├áo ng├áy thß╗⌐ Bß║úy, cß╗Ñ thß╗â l├á 04:30, 16:30 v├á 18:00. Theo quy ─æß╗ïnh, tham dß╗▒ lß╗à chiß╗üu thß╗⌐ Bß║úy sau 16:00 ─æ╞░ß╗úc t├¡nh thay cho lß╗à Ch├║a Nhß║¡t.
+
+Nguß╗ôn tham khß║úo:
+- Nh├á thß╗¥ Th├ính Nguyß╗àn Duy Khang: https://giothanhle.net/gio-le/nha-tho-thanh-nguyen-duy-khang-thu-duc/
+- T├ái liß╗çu tß╗òng hß╗úp (cß║¡p nhß║¡t 04/12/2026): https://github.com/duccoai/RAG-Adapter-Core/blob/2ed4913822ca9aca0fc145c957448fe7e842e0e9/data/raw_pdfs/liturgy/tra_cuu_phung_vu_tphcm.pdf
+
+Th├┤ng tin mang t├¡nh tham khß║úo; vui l├▓ng ─æß╗æi chiß║┐u vß╗¢i th├┤ng b├ío ch├¡nh thß╗⌐c cß╗ºa gi├ío xß╗⌐.
+- Nh? th? Khi?t T?m c? t?ng c?ng bao nhi?u khung gi? l? Ch?a Nh?t?: Nh├á thß╗¥ Khiß║┐t T├óm c├│ tß╗òng cß╗Öng 6 khung giß╗¥ lß╗à v├áo ng├áy Ch├║a nhß║¡t, cß╗Ñ thß╗â l├á: 05:00, 07:15, 09:00, 16:30, 18:00 v├á 19:45. Theo quy ─æß╗ïnh, tham dß╗▒ lß╗à chiß╗üu Thß╗⌐ Bß║úy sau 16:00 c┼⌐ng ─æ╞░ß╗úc t├¡nh thay cho lß╗à Ch├║a Nhß║¡t.
+
+Nguß╗ôn tham khß║úo:
+- Nh├á thß╗¥ Khiß║┐t T├óm: https://giothanhle.net/gio-le/nha-tho-khiet-tam-thu-duc/
+- T├ái liß╗çu tß╗òng hß╗úp (cß║¡p nhß║¡t 04/12/2026): https://github.com/duccoai/RAG-Adapter-Core/blob/2ed4913822ca9aca0fc145c957448fe7e842e0e9/data/raw_pdfs/liturgy/tra_cuu_phung_vu_tphcm.pdf
+
+Th├┤ng tin mang t├¡nh tham khß║úo; vui l├▓ng ─æß╗æi chiß║┐u vß╗¢i th├┤ng b├ío ch├¡nh thß╗⌐c cß╗ºa gi├ío xß╗⌐.
+- Luß║¡t ki├¬ng thß╗ït buß╗Öc nhß╗»ng ai tß╗½ bao nhi├¬u tuß╗òi?: Theo quy ─æß╗ïnh, tß║Ñt cß║ú c├íc t├¡n hß╗»u tß╗½ trß╗ìn 14 tuß╗òi trß╗ƒ l├¬n c├│ ngh─⌐a vß╗Ñ ki├¬ng thß╗ït.
+
+Nguß╗ôn tham khß║úo:
+- tra_cuu_phung_vu_tphcm.pdf (T├ÇI LIß╗åU TRA Cß╗¿U Tß╗öNG Hß╗óP GIß╗£ Lß╗ä, Lß╗èCH PHß╗ñNG Vß╗ñ V├Ç QUY ─Éß╗èNH ─éN CHAY KI├èNG THß╗èT Tß║áI TP. Hß╗Æ CH├ì MINH > Phß║ºn 2: Quy ─æß╗ïnh ─én chay v├á Ki├¬ng thß╗ït > 2.1 ─Éß╗æi t╞░ß╗úng v├á ─Éß╗Ö tuß╗òi ├íp dß╗Ñng)
+- T├ái liß╗çu tß╗òng hß╗úp (cß║¡p nhß║¡t 04/12/2026): https://github.com/duccoai/RAG-Adapter-Core/blob/2ed4913822ca9aca0fc145c957448fe7e842e0e9/data/raw_pdfs/liturgy/tra_cuu_phung_vu_tphcm.pdf
+
+Th├┤ng tin mang t├¡nh tham khß║úo; vui l├▓ng ─æß╗æi chiß║┐u vß╗¢i th├┤ng b├ío ch├¡nh thß╗⌐c cß╗ºa gi├ío xß╗⌐.

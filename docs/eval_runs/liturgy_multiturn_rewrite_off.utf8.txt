@@ -1,0 +1,34 @@
+﻿.\.venv\Scripts\python.exe : Domain profile 'default' has no emergency keywords.
+At line:1 char:155
++ ... nswers.txt; .\.venv\Scripts\python.exe scripts/evaluate.py --split mu ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (Domain profile ...gency keywords.:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+Domain profile 'liturgy' has no emergency keywords.
++-----------------------------------+------------------------------+
+| Chß╗ë sß╗æ                            | Gi├í trß╗ï                      |
++-----------------------------------+------------------------------+
+| Ng├áy chß║íy                         | 2026-12-15T17:01:10+07:00    |
+| M├ú commit                         | c28de59                      |
+| Model embedding                   | gemini-embedding-001         |
+| PostgreSQL database               | rag_db                       |
+| Tß║¡p dß╗» liß╗çu                       | eval/liturgy/multiturn.jsonl |
+| Query rewrite                     | tß║»t                          |
+| Ng╞░ß╗íng similarity                 | 0.640                        |
+| Sß╗æ c├óu hß╗Åi                        | 8                            |
+| Sß╗æ c├óu truy xuß║Ñt th╞░ß╗¥ng           | 7                            |
+| Hit@3 (truy xuß║Ñt th╞░ß╗¥ng)          | 14.3%                        |
+| MRR (truy xuß║Ñt th╞░ß╗¥ng)            | 0.0476                       |
+| Tß╗½ chß╗æi ─æ├║ng (tr├¬n ngo├ái phß║ím vi) | 0.0% (0/1)                   |
+| Tß╗½ chß╗æi nhß║ºm (truy xuß║Ñt th╞░ß╗¥ng)   | 14.3% (1/7)                  |
+| ─Éß╗Ö trß╗à p50                        | 339.2 ms                     |
+| ─Éß╗Ö trß╗à p95                        | 3197.9 ms                    |
++-----------------------------------+------------------------------+
+
+B├ío c├ío ri├¬ng theo nh├│m:
++---------------------------------+--------+-------+-----+--------------+
+| Nh├│m                            | Sß╗æ c├óu | Hit@3 | MRR | Tß╗½ chß╗æi ─æ├║ng |
++---------------------------------+--------+-------+-----+--------------+
+| Nh├á thß╗¥ kh├┤ng c├│ trong t├ái liß╗çu | 1      | ΓÇö     | ΓÇö   | 0.0% (0/1)   |
++---------------------------------+--------+-------+-----+--------------+

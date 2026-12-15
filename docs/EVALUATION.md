@@ -1,5 +1,114 @@
 # RAG evaluation
 
+## Final evaluation run (2026-12-15)
+
+Sections below this one are historical. Their dataset sizes and numbers predate
+the current `eval/liturgy` files and are not comparable with this run.
+
+### Run metadata
+
+| Item | Value |
+|---|---|
+| Commit | `c28de59` (`git status` clean at run start) |
+| Runs (+07:00) | 2026-12-15 16:58 to 17:03 |
+| Embedding model | `gemini-embedding-001` |
+| Answer generation | `gemini-3.8-flash` daily free-tier quota exhausted (20/day), so answers fell back to `gemini-3.5-flash-lite` and then `gemini-3.1-flash-lite` |
+| Query rewrite model | `gemini-3.1-flash-lite` (some rewrite calls timed out and fell back to the original question) |
+| Database | `rag_db` on `localhost` |
+| Similarity threshold | liturgy `0.64`, medical `0.68` (from each domain profile; `SIMILARITY_THRESHOLD` not set) |
+| top_k, retrieval metrics | `3` (`TOP_K` in `scripts/evaluate.py`) |
+| top_k, answer pipeline | liturgy `5` (`scope_limits.default_top_k`), medical `3` (no `scope_limits`) |
+| `QUERY_REWRITE_ENABLED` | `False` (default; not set in `.env`). Multi-turn runs pass `--query-rewrite on/off` explicitly |
+
+### Retrieval, dev and test
+
+Retrieval-answerable rows are answerable questions that are not `listing` or
+`count`. The liturgy `dev` and `test` runs used `--evaluate-answers`, but these
+metrics come from retrieval only.
+
+| Domain | Split | Run time | Rows | Out-of-scope | Retrieval-answerable | Hit@3 | MRR | Correct refusal | False refusal | p50 / p95 (ms) |
+|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| liturgy | dev | 16:58:51 | 47 | 15 | 9 | 100.0% | 1.0000 | 73.3% (11/15) | 0.0% (0/9) | 3253.4 / 10013.2 |
+| liturgy | test | 17:01:01 | 28 | 5 | 4 | 100.0% | 1.0000 | 80.0% (4/5)* | 0.0% (0/4) | 3193.7 / 9395.6 |
+| medical | dev | 17:01:55 | 40 | 10 | 27 | 100.0% | 0.9630 | 100.0% (10/10) | 0.0% (0/27) | 345.8 / 380.1 |
+| medical | test | 17:02:12 | 32 | 8 | 22 | 95.5% | 0.9318 | 100.0% (8/8) | 4.5% (1/22) | 338.6 / 395.7 |
+
+\* The liturgy test correct-refusal figure comes from the first combined run
+(16:55:13), which used the same commit and data. The rerun saved to
+`docs/eval_runs/liturgy_test_answers.utf8.txt` reports identical Hit@3, MRR and
+false-refusal values.
+
+Liturgy dev groups: `outside_domain` 7/7 refused, `missing_church` 4/8 refused,
+one aggregation question (Hit@3 0.0%, MRR 0.0000).
+
+### Multi-turn with query rewrite
+
+| Domain | Query rewrite | Run time | Rows | Answerable | Out-of-scope | Hit@3 | MRR | Out-of-scope no-context | False refusal | p50 / p95 (ms) |
+|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| liturgy | off | 17:01:10 | 8 | 7 | 1 (missing_church) | 14.3% (1/7) | 0.0476 | 0.0% (0/1) | 14.3% (1/7) | 339.2 / 3197.9 |
+| liturgy | on | 17:01:35 | 8 | 7 | 1 (missing_church) | 100.0% (7/7) | 1.0000 | 0.0% (0/1) | 0.0% (0/7) | 2551.5 / 6097.4 |
+| medical | off | 17:02:22 | 10 | 8 | 2 | 87.5% (7/8) | 0.8125 | 100.0% (2/2) | 0.0% (0/8) | 344.8 / 2745.7 |
+| medical | on | 17:02:48 | 10 | 8 | 2 | 100.0% (8/8) | 0.9375 | 100.0% (2/2) | 0.0% (0/8) | 2211.5 / 4862.8 |
+
+The multi-turn samples are small (7 and 8 answerable questions). Treat the
+rewrite gain as directional only. The liturgy out-of-scope row is a
+`missing_church` question, so its "no-context" value of 0/1 means the
+retriever returned context for it.
+
+### Liturgy scope notice rates (`--evaluate-answers`)
+
+Notice rates are computed over answerable answers only. Targets from
+`scripts/sweep_threshold.py`: lookup at most 12.5%, listing and count at least 75%.
+
+| Expected scope | Dev: answerable / rows | Dev notice | Test: answerable / rows | Test notice | Target met? |
+|---|---:|---:|---:|---:|---|
+| lookup | 9 / 20 | 0.0% (0/9) | 4 / 8 | 25.0% (1/4) | Dev yes, Test no |
+| listing | 15 / 19 | 13.3% (2/15) | 11 / 12 | 18.2% (2/11) | no |
+| count | 8 / 8 | 12.5% (1/8) | 8 / 8 | 0.0% (0/8) | no |
+
+Count rule (keyword check, not a correctness label): dev passes 3/8 with 5/8
+for manual review; test passes 2/8 with 6/8 for manual review. Manual review is
+not done, so no count correctness rate is reported.
+
+Medical has no `scope_limits` in its profile, so notice rates are not defined
+for medical and were not measured.
+
+### Caveats
+
+- **Answer-level metrics used fallback models.** The primary generation model's
+  daily quota was exhausted. The notice and count figures above therefore do
+  not represent the primary model. Rerun them after the quota resets, about 22 hours later.
+- **The liturgy test split ran twice** on the same commit (16:55 and 17:01).
+  The hold-out policy calls for one final test run. Treat the test values as
+  confirmed by the rerun, not as an independent single run.
+- **Targets for notice rates are not met.** Listing and count notices fire far
+  less often than the targets. This matches the margin sweep result already in
+  [README.md](../README.md): no margin value meets all criteria.
+- Raw outputs are saved in `docs/eval_runs/`. `*.utf8.txt` files are UTF-8
+  copies of the metric tables. The original files are UTF-16 and include
+  stderr noise from the quota retries.
+
+### Reproduce
+
+Run from the repository root with `.env`, `rag_db` on localhost, and Gemini
+quota available. Check out `c28de59` first to reproduce this run exactly.
+
+```powershell
+git checkout c28de59
+
+$env:DOMAIN_PROFILE = "liturgy"
+.\.venv\Scripts\python.exe scripts/evaluate.py --split dev --evaluate-answers
+.\.venv\Scripts\python.exe scripts/evaluate.py --split test --evaluate-answers
+.\.venv\Scripts\python.exe scripts/evaluate.py --split multiturn --query-rewrite off
+.\.venv\Scripts\python.exe scripts/evaluate.py --split multiturn --query-rewrite on
+
+$env:DOMAIN_PROFILE = "medical"
+.\.venv\Scripts\python.exe scripts/evaluate.py --split dev
+.\.venv\Scripts\python.exe scripts/evaluate.py --split test
+.\.venv\Scripts\python.exe scripts/evaluate.py --split multiturn --query-rewrite off
+.\.venv\Scripts\python.exe scripts/evaluate.py --split multiturn --query-rewrite on
+```
+
 ## Status and observed baseline attempt
 
 Run date: **2026-12-01**  

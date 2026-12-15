@@ -1,0 +1,34 @@
+﻿.\.venv\Scripts\python.exe : Domain profile 'default' has no emergency keywords.
+At line:1 char:650
++ ... l_test.txt; .\.venv\Scripts\python.exe scripts/evaluate.py --split mu ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (Domain profile ...gency keywords.:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+Domain profile 'liturgy' has no emergency keywords.
++-----------------------------------+------------------------------+
+| Chß╗ë sß╗æ                            | Gi├í trß╗ï                      |
++-----------------------------------+------------------------------+
+| Ng├áy chß║íy                         | 2026-12-15T17:02:22+07:00    |
+| M├ú commit                         | c28de59                      |
+| Model embedding                   | gemini-embedding-001         |
+| PostgreSQL database               | rag_db                       |
+| Tß║¡p dß╗» liß╗çu                       | eval/medical/multiturn.jsonl |
+| Query rewrite                     | tß║»t                          |
+| Ng╞░ß╗íng similarity                 | 0.680                        |
+| Sß╗æ c├óu hß╗Åi                        | 10                           |
+| Sß╗æ c├óu truy xuß║Ñt th╞░ß╗¥ng           | 8                            |
+| Hit@3 (truy xuß║Ñt th╞░ß╗¥ng)          | 87.5%                        |
+| MRR (truy xuß║Ñt th╞░ß╗¥ng)            | 0.8125                       |
+| Tß╗½ chß╗æi ─æ├║ng (tr├¬n ngo├ái phß║ím vi) | 100.0% (2/2)                 |
+| Tß╗½ chß╗æi nhß║ºm (truy xuß║Ñt th╞░ß╗¥ng)   | 0.0% (0/8)                   |
+| ─Éß╗Ö trß╗à p50                        | 344.8 ms                     |
+| ─Éß╗Ö trß╗à p95                        | 2745.7 ms                    |
++-----------------------------------+------------------------------+
+
+B├ío c├ío ri├¬ng theo nh├│m:
++------------+--------+-------+-----+--------------+
+| Nh├│m       | Sß╗æ c├óu | Hit@3 | MRR | Tß╗½ chß╗æi ─æ├║ng |
++------------+--------+-------+-----+--------------+
+| Ngo├ái miß╗ün | 2      | ΓÇö     | ΓÇö   | 100.0% (2/2) |
++------------+--------+-------+-----+--------------+

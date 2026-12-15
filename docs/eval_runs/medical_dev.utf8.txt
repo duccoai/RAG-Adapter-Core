@@ -1,0 +1,44 @@
+﻿.\.venv\Scripts\python.exe : Domain profile 'default' has no emergency keywords.
+At line:1 char:460
++ ... ='medical'; .\.venv\Scripts\python.exe scripts/evaluate.py --split de ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (Domain profile ...gency keywords.:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+Domain profile 'liturgy' has no emergency keywords.
++-----------------------------------+---------------------------+
+| Chß╗ë sß╗æ                            | Gi├í trß╗ï                   |
++-----------------------------------+---------------------------+
+| Ng├áy chß║íy                         | 2026-12-15T17:01:55+07:00 |
+| M├ú commit                         | c28de59                   |
+| Model embedding                   | gemini-embedding-001      |
+| PostgreSQL database               | rag_db                    |
+| Tß║¡p dß╗» liß╗çu                       | eval/medical/dev.jsonl    |
+| Query rewrite                     | tß║»t                       |
+| Ng╞░ß╗íng similarity                 | 0.680                     |
+| Sß╗æ c├óu hß╗Åi                        | 40                        |
+| Sß╗æ c├óu truy xuß║Ñt th╞░ß╗¥ng           | 27                        |
+| Hit@3 (truy xuß║Ñt th╞░ß╗¥ng)          | 100.0%                    |
+| MRR (truy xuß║Ñt th╞░ß╗¥ng)            | 0.9630                    |
+| Tß╗½ chß╗æi ─æ├║ng (tr├¬n ngo├ái phß║ím vi) | 100.0% (10/10)            |
+| Tß╗½ chß╗æi nhß║ºm (truy xuß║Ñt th╞░ß╗¥ng)   | 0.0% (0/27)               |
+| ─Éß╗Ö trß╗à p50                        | 345.8 ms                  |
+| ─Éß╗Ö trß╗à p95                        | 380.1 ms                  |
++-----------------------------------+---------------------------+
+
+B├ío c├ío ri├¬ng theo nh├│m:
++------------+--------+-------+-----+----------------+
+| Nh├│m       | Sß╗æ c├óu | Hit@3 | MRR | Tß╗½ chß╗æi ─æ├║ng   |
++------------+--------+-------+-----+----------------+
+| Ngo├ái miß╗ün | 10     | ΓÇö     | ΓÇö   | 100.0% (10/10) |
++------------+--------+-------+-----+----------------+
+
+Tß╗╖ lß╗ç th├┤ng b├ío theo expected_scope:
++----------------+-------------------------+--------------+----------------+--------------------+
+| Expected scope | Mß║½u (trß║ú lß╗¥i ─æ╞░ß╗úc/tß╗òng) | C├│ th├┤ng b├ío | Count rule ─æß║ít | Count cß║ºn chß║Ñm tay |
++----------------+-------------------------+--------------+----------------+--------------------+
+| Lookup         | 27/37                   | ΓÇö            | ΓÇö              | ΓÇö                  |
+| Listing        | 3/3                     | ΓÇö            | ΓÇö              | ΓÇö                  |
++----------------+-------------------------+--------------+----------------+--------------------+
+Tß╗╖ lß╗ç th├┤ng b├ío chß╗ë t├¡nh mß║½u trß║ú lß╗¥i ─æ╞░ß╗úc; lookup mß╗Ñc ti├¬u gß║ºn 0%, listing/count mß╗Ñc ti├¬u cao.
+Count rule ─æß║ít khi c├óu trß║ú lß╗¥i c├│ 'mß╗Öt sß╗æ', 'c├íc kß║┐t quß║ú t├¼m ─æ╞░ß╗úc' hoß║╖c th├┤ng b├ío giß╗¢i hß║ín; c├íc c├óu c├▓n lß║íi cß║ºn chß║Ñm thß╗º c├┤ng.
