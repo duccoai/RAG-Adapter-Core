@@ -1,6 +1,7 @@
+import asyncio
+from contextvars import ContextVar
 import logging
 import math
-import asyncio
 import re
 import time
 import unicodedata
@@ -55,6 +56,10 @@ MAX_MODEL_ATTEMPTS = 2
 RETRY_BACKOFF_MAX_SECONDS = 0.5
 QUERY_REWRITE_TIMEOUT_S = 3.0
 MAX_REWRITTEN_QUERY_CHARS = 1000
+FALLBACK_ANSWER_CHARS = 300
+_last_rewrite_status: ContextVar[str | None] = ContextVar(
+    "_last_rewrite_status", default=None
+)
 
 # Lớp bảo vệ 1: lọc từ khóa cấp cứu để trả cảnh báo ngay, không tốn token gọi AI
 def check_input_guardrail(query: str) -> AnswerBase | None:
@@ -203,23 +208,37 @@ def resolve_similarity_threshold(similarity_threshold: float | None = None) -> f
     return get_profile().retrieval.similarity_threshold
 
 
-def _fallback_retrieval_query(query: str, history: list[dict[str, str]]) -> str:
-    """Không viết lại được: truy xuất bằng câu hỏi trước của người dùng + câu hiện tại (không cần LLM)."""
-    previous_question = next(
+def _last_turn_content(history: list[dict[str, str]], role: str) -> str:
+    """Nội dung không rỗng gần nhất của một vai trò trong lịch sử (user hoặc assistant)."""
+    return next(
         (
             str(item.get("content", "")).strip()
             for item in reversed(history)
-            if item.get("role") == "user" and str(item.get("content", "")).strip()
+            if item.get("role") == role and str(item.get("content", "")).strip()
         ),
         "",
     )
-    if not previous_question:
-        return query
-    combined = f"{previous_question} {query}"
+
+
+def _fallback_retrieval_query(query: str, history: list[dict[str, str]]) -> str:
+    """Không viết lại được (không cần LLM): ghép câu hỏi trước của người dùng, phần đầu
+    câu trả lời gần nhất của trợ lý (chứa thực thể vừa nêu) và câu hiện tại."""
+    previous_question = _last_turn_content(history, "user")
+    previous_answer = _last_turn_content(history, "assistant")[:FALLBACK_ANSWER_CHARS]
+    parts = [part for part in (previous_question, previous_answer, query) if part]
+    combined = " ".join(parts)
     if len(combined) > MAX_REWRITTEN_QUERY_CHARS:
-        logger.warning("Câu hỏi ghép fallback quá dài, dùng câu hỏi hiện tại")
+        # Câu trả lời quá dài làm vượt giới hạn: bỏ phần trả lời, giữ câu hỏi trước + câu hiện tại
+        combined = " ".join(part for part in (previous_question, query) if part)
+    if not combined or len(combined) > MAX_REWRITTEN_QUERY_CHARS:
+        logger.warning("Câu hỏi ghép fallback rỗng hoặc quá dài, dùng câu hỏi hiện tại")
         return query
-    logger.info("Kích hoạt fallback truy xuất: ghép câu hỏi trước với câu hiện tại")
+    if combined == query:
+        return query
+    logger.info(
+        "Kích hoạt fallback truy xuất: ghép lịch sử gần nhất (chars=%d)",
+        len(combined),
+    )
     return combined
 
 
@@ -229,7 +248,11 @@ async def rewrite_query(
     deadline: float | None = None,
 ) -> str:
     """Viết lại câu hỏi nối tiếp để truy xuất độc lập; lỗi thì dùng fallback ghép câu hỏi trước."""
-    if not history or not settings.QUERY_REWRITE_ENABLED:
+    if not settings.QUERY_REWRITE_ENABLED:
+        _last_rewrite_status.set("disabled")
+        return query
+    if not history:
+        _last_rewrite_status.set("unchanged")
         return query
 
     timeout = QUERY_REWRITE_TIMEOUT_S
@@ -237,6 +260,7 @@ async def rewrite_query(
         timeout = min(timeout, deadline - time.monotonic())
     if timeout <= 0:
         logger.warning("Không đủ thời gian trong deadline để viết lại câu hỏi")
+        _last_rewrite_status.set("timeout")
         return _fallback_retrieval_query(query, history)
 
     model = next(
@@ -245,6 +269,7 @@ async def rewrite_query(
     )
     if model is None:
         logger.warning("Không có model LLM để viết lại câu hỏi")
+        _last_rewrite_status.set("error")
         return _fallback_retrieval_query(query, history)
 
     prompt = (
@@ -259,7 +284,8 @@ async def rewrite_query(
                 config=types.GenerateContentConfig(
                     system_instruction=(
                         "Viết lại câu hỏi cuối cùng thành một câu hỏi độc lập. "
-                        "Dựa vào lịch sử để thay đại từ bằng tên thực thể phù hợp. "
+                        "Dựa vào lịch sử để thay đại từ (đó, này, ấy, ở đây) bằng tên thực thể "
+                        "được nhắc gần nhất, kể cả thực thể nằm trong câu trả lời của Trợ lý. "
                         "Giữ nguyên dấu tiếng Việt. Chỉ trả về duy nhất câu hỏi, "
                         "không giải thích hoặc thêm nội dung khác."
                     ),
@@ -270,6 +296,15 @@ async def rewrite_query(
             timeout=timeout,
         )
         rewritten_query = (response.text or "").strip()
+    except (asyncio.TimeoutError, TimeoutError) as exc:
+        logger.warning(
+            "Hết thời gian viết lại câu hỏi (model=%s, error=%s): %s",
+            model,
+            type(exc).__name__,
+            exc,
+        )
+        _last_rewrite_status.set("timeout")
+        return _fallback_retrieval_query(query, history)
     except Exception as exc:
         logger.warning(
             "Không viết lại được câu hỏi (model=%s, error=%s, code=%s): %s",
@@ -278,6 +313,7 @@ async def rewrite_query(
             getattr(exc, "code", None),
             exc,
         )
+        _last_rewrite_status.set("error")
         return _fallback_retrieval_query(query, history)
 
     if not rewritten_query or len(rewritten_query) > MAX_REWRITTEN_QUERY_CHARS:
@@ -285,7 +321,9 @@ async def rewrite_query(
             "Kết quả viết lại câu hỏi rỗng hoặc quá dài (length=%d)",
             len(rewritten_query),
         )
+        _last_rewrite_status.set("error")
         return _fallback_retrieval_query(query, history)
+    _last_rewrite_status.set("unchanged" if rewritten_query == query else "rewritten")
     return rewritten_query
 
 
@@ -602,13 +640,29 @@ async def answer_query(
     deadline = time.monotonic() + settings.ANSWER_TOTAL_TIMEOUT
 
     original_query = query
-    rewritten_query = await rewrite_query(
-        original_query,
-        history,
-        deadline=deadline,
-    )
+    has_history = bool(history)
+    rewrite_token = _last_rewrite_status.set(None)
+    try:
+        rewritten_query = await rewrite_query(
+            original_query,
+            history,
+            deadline=deadline,
+        )
+        rewrite_status = _last_rewrite_status.get()
+    finally:
+        _last_rewrite_status.reset(rewrite_token)
+    if rewrite_status is None:
+        if not settings.QUERY_REWRITE_ENABLED:
+            rewrite_status = "disabled"
+        elif rewritten_query != original_query:
+            rewrite_status = "rewritten"
+        else:
+            rewrite_status = "unchanged"
     logger.info(
-        "Query rewrite for retrieval: original=%r rewritten=%r",
+        "Query rewrite for retrieval: status=%s has_history=%s history_count=%d original=%r rewritten=%r",
+        rewrite_status,
+        has_history,
+        len(history or []),
         original_query,
         rewritten_query,
     )

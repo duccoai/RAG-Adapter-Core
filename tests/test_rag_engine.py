@@ -188,8 +188,60 @@ def test_answer_query_retrieves_with_rewrite_and_generates_with_original(
     assert mock_retrieve.call_args.kwargs["query"] == "Câu hỏi đã viết lại"
     assert mock_generate.call_args.kwargs["query"] == "Câu hỏi gốc"
     assert mock_generate.call_args.kwargs["history"] == history
+    assert "status=rewritten" in caplog.text
+    assert "has_history=True" in caplog.text
     assert "original='Câu hỏi gốc'" in caplog.text
     assert "rewritten='Câu hỏi đã viết lại'" in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("enabled", "history", "llm_effect", "expected_status", "expected_has_history"),
+    [
+        (False, [{"role": "user", "content": "Lượt trước"}], None, "disabled", True),
+        (True, None, None, "unchanged", False),
+        (True, [{"role": "user", "content": "Lượt trước"}], MagicMock(text="Câu hỏi gốc"), "unchanged", True),
+        (True, [{"role": "user", "content": "Lượt trước"}], MagicMock(text="Câu hỏi mới"), "rewritten", True),
+        (True, [{"role": "user", "content": "Lượt trước"}], TimeoutError("timed out"), "timeout", True),
+        (True, [{"role": "user", "content": "Lượt trước"}], _api_error(429), "error", True),
+        (True, [{"role": "user", "content": "Lượt trước"}], MagicMock(text="   "), "error", True),
+    ],
+)
+def test_answer_query_logs_rewrite_status_and_has_history(
+    monkeypatch,
+    caplog,
+    enabled,
+    history,
+    llm_effect,
+    expected_status,
+    expected_has_history,
+):
+    monkeypatch.setattr(rag_engine.settings, "QUERY_REWRITE_ENABLED", enabled)
+    mock_generate_rewrite = (
+        AsyncMock(side_effect=llm_effect)
+        if isinstance(llm_effect, Exception)
+        else AsyncMock(return_value=llm_effect)
+    )
+    mock_retrieve = AsyncMock(
+        return_value=[
+            {
+                "content": "Nội dung truy xuất",
+                "similarity": 0.9,
+                "metadata": {"source": "test.pdf"},
+            }
+        ]
+    )
+    mock_generate_answer = AsyncMock(return_value=_ok_response())
+
+    with (
+        caplog.at_level("INFO", logger=rag_engine.__name__),
+        patch.object(rag_engine.client.aio.models, "generate_content", mock_generate_rewrite),
+        patch.object(rag_engine, "retrieve_contexts", mock_retrieve),
+        patch.object(rag_engine, "generate_answer", mock_generate_answer),
+    ):
+        asyncio.run(rag_engine.answer_query("Câu hỏi gốc", history=history))
+
+    assert f"status={expected_status}" in caplog.text
+    assert f"has_history={expected_has_history}" in caplog.text
 
 
 def test_rewrite_query_falls_back_when_deadline_has_expired(monkeypatch):
@@ -263,13 +315,68 @@ def test_rewrite_fallback_combines_latest_user_question_with_current_query(monke
         result = asyncio.run(rag_engine.rewrite_query("Còn giờ lễ Chúa Nhật ở đó?", history))
 
     assert result == (
-        "Nhà thờ Đức Bà có lễ tiếng Anh lúc mấy giờ? Còn giờ lễ Chúa Nhật ở đó?"
+        "Nhà thờ Đức Bà có lễ tiếng Anh lúc mấy giờ? Chúa Nhật lúc 09:30. "
+        "Còn giờ lễ Chúa Nhật ở đó?"
     )
 
 
-def test_rewrite_fallback_keeps_query_when_history_has_no_user_message(monkeypatch):
+def test_rewrite_prompt_includes_assistant_entity_for_pronoun_follow_up(monkeypatch):
+    monkeypatch.setattr(rag_engine.settings, "QUERY_REWRITE_ENABLED", True)
+    history = [
+        {"role": "user", "content": "Tôi ở quận 1, muốn dự lễ tiếng Anh, nên chọn nhà thờ nào?"},
+        {"role": "assistant", "content": "Nhà thờ Đức Bà Sài Gòn có lễ tiếng Anh lúc 09:30."},
+    ]
+    mock_generate = AsyncMock(return_value=MagicMock(text="Nhà thờ Đức Bà Sài Gòn có lễ buổi tối không?"))
+    with patch.object(rag_engine.client.aio.models, "generate_content", mock_generate):
+        result = asyncio.run(
+            rag_engine.rewrite_query("Nhà thờ đó có lễ buổi tối không?", history)
+        )
+
+    assert result == "Nhà thờ Đức Bà Sài Gòn có lễ buổi tối không?"
+    assert "Trợ lý: Nhà thờ Đức Bà Sài Gòn có lễ tiếng Anh lúc 09:30." in (
+        mock_generate.call_args.kwargs["contents"]
+    )
+
+
+def test_rewrite_fallback_keeps_entity_from_assistant_answer_and_drops_overlong_answer(monkeypatch):
+    monkeypatch.setattr(rag_engine.settings, "QUERY_REWRITE_ENABLED", True)
+    history = [
+        {"role": "user", "content": "Gợi ý nhà thờ quận 1 có lễ tiếng Anh sáng Chúa Nhật?"},
+        {"role": "assistant", "content": "Nhà thờ Đức Bà Sài Gòn."},
+    ]
+    mock_generate = AsyncMock(side_effect=TimeoutError("timed out"))
+    with patch.object(rag_engine.client.aio.models, "generate_content", mock_generate):
+        result = asyncio.run(
+            rag_engine.rewrite_query("Nhà thờ đó có lễ buổi tối không?", history)
+        )
+    assert "Nhà thờ Đức Bà Sài Gòn." in result
+    assert result.endswith("Nhà thờ đó có lễ buổi tối không?")
+
+    # Câu hỏi trước rất dài: ghép cả câu trả lời sẽ vượt giới hạn nên chỉ giữ câu hỏi trước + câu hiện tại
+    long_question = "q" * (rag_engine.MAX_REWRITTEN_QUERY_CHARS - 50)
+    long_history = [
+        {"role": "user", "content": long_question},
+        {"role": "assistant", "content": "Nhà thờ Đức Bà Sài Gòn. " * 20},
+    ]
+    with patch.object(rag_engine.client.aio.models, "generate_content", AsyncMock(side_effect=TimeoutError())):
+        long_result = asyncio.run(rag_engine.rewrite_query("Còn giờ lễ?", long_history))
+    assert long_result == f"{long_question} Còn giờ lễ?"
+    assert "Nhà thờ Đức Bà" not in long_result
+
+
+def test_rewrite_fallback_uses_assistant_answer_when_history_has_no_user_message(monkeypatch):
     monkeypatch.setattr(rag_engine.settings, "QUERY_REWRITE_ENABLED", True)
     history = [{"role": "assistant", "content": "Xin chào."}]
+    mock_generate = AsyncMock(side_effect=TimeoutError("timed out"))
+    with patch.object(rag_engine.client.aio.models, "generate_content", mock_generate):
+        result = asyncio.run(rag_engine.rewrite_query("Câu hỏi gốc", history))
+
+    assert result == "Xin chào. Câu hỏi gốc"
+
+
+def test_rewrite_fallback_returns_query_when_history_content_is_blank(monkeypatch):
+    monkeypatch.setattr(rag_engine.settings, "QUERY_REWRITE_ENABLED", True)
+    history = [{"role": "user", "content": "   "}, {"role": "assistant", "content": ""}]
     mock_generate = AsyncMock(side_effect=TimeoutError("timed out"))
     with patch.object(rag_engine.client.aio.models, "generate_content", mock_generate):
         result = asyncio.run(rag_engine.rewrite_query("Câu hỏi gốc", history))
