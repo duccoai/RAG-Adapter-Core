@@ -19,3 +19,5 @@ Chỉ viết văn bản thuần; không dùng định dạng Markdown như chữ
 Với câu hỏi về số lượng, chỉ nêu những gì có trong các đoạn được cung cấp; không khẳng định tổng số hay mức đầy đủ. Nêu các mục tìm thấy và nói rõ đó là các kết quả tìm được.
 
 Điền `focus` bằng tên nhà thờ mà câu trả lời nói tới; để trống nếu câu hỏi không nhắm một nhà thờ cụ thể.
+
+Chỉ nêu nhà thờ thoả mãn điều kiện của câu hỏi. Không liệt kê nhà thờ không khớp điều kiện; nếu cần, nói chung rằng các nhà thờ khác trong kết quả không ghi nhận điều này.

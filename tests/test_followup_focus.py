@@ -43,6 +43,20 @@ def test_liturgy_prompt_instructs_focus_field():
     assert "Điền `focus` bằng tên nhà thờ mà câu trả lời nói tới" in prompt
 
 
+def test_liturgy_prompt_forbids_listing_non_matching_churches():
+    prompt = (PROJECT_ROOT / "config/domains/liturgy/prompts/system.md").read_text(encoding="utf-8")
+
+    assert "Chỉ nêu nhà thờ thoả mãn điều kiện của câu hỏi" in prompt
+    assert "Không liệt kê nhà thờ không khớp điều kiện" in prompt
+
+
+@pytest.mark.parametrize("domain", ["medical", "default"])
+def test_church_rule_is_not_applied_to_other_domains(domain):
+    prompt = (PROJECT_ROOT / f"config/domains/{domain}/prompts/system.md").read_text(encoding="utf-8")
+
+    assert "nhà thờ" not in prompt.casefold()
+
+
 def test_answer_focus_reads_declared_field_and_defaults_to_empty():
     answer = get_answer_model("liturgy")(answer="Đức Bà Sài Gòn có lễ lúc 19:00.", focus=" Đức Bà Sài Gòn ")
 
