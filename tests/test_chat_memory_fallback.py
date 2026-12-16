@@ -1,6 +1,7 @@
 import asyncio
 import json
 import logging
+from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -8,7 +9,9 @@ from unittest.mock import AsyncMock
 import pytest
 
 from app.core.config import settings
+from app.db import chat_history_store
 from app.services import chat_memory
+from app.services import chat_memory_service
 
 
 class FakeRedis:
@@ -32,6 +35,9 @@ class FakeRedis:
         self.deleted_key = key
         self.items.clear()
         return 1
+
+    async def flushall(self):
+        self.items.clear()
 
 
 class KeyedFakeRedis(FakeRedis):
@@ -77,7 +83,7 @@ def test_cache_miss_restores_recent_postgres_turns_in_order(monkeypatch, caplog)
     assert history == expected
     assert cached_history == expected
     assert [json.loads(item) for item in redis.items] == expected
-    assert redis.expiry == settings.REDIS_MEMORY_TTL_SECONDS
+    assert redis.expiry == settings.CONTEXT_WINDOW_MINUTES * 60
     assert "context: turns=5 " in caplog.text
     assert "source=db" in caplog.text
     assert "q1" not in caplog.text
@@ -95,7 +101,9 @@ def test_redis_history_filters_expired_turns_and_logs_only_context_metadata(
 ):
     redis = FakeRedis()
     now = datetime.now(timezone.utc)
-    expired = (now - timedelta(seconds=settings.REDIS_MEMORY_TTL_SECONDS + 1)).isoformat()
+    expired = (
+        now - timedelta(minutes=settings.CONTEXT_WINDOW_MINUTES, seconds=1)
+    ).isoformat()
     current = now.isoformat()
     redis.items = [
         json.dumps({"role": "user", "content": "expired question", "created_at": expired}),
@@ -120,11 +128,39 @@ def test_redis_history_filters_expired_turns_and_logs_only_context_metadata(
     load_context.assert_not_awaited()
 
 
+def test_redis_history_never_exceeds_context_max_turns(monkeypatch):
+    redis = FakeRedis()
+    now = datetime.now(timezone.utc)
+    monkeypatch.setattr(settings, "CONTEXT_MAX_TURNS", 2)
+    context_max_turns = settings.CONTEXT_MAX_TURNS
+    redis.items = [
+        json.dumps(
+            {
+                "role": role,
+                "content": f"{role}-{index}",
+                "created_at": now.isoformat(),
+            }
+        )
+        for index in range(context_max_turns + 2)
+        for role in ("user", "assistant")
+    ]
+    monkeypatch.setattr(chat_memory, "get_redis", lambda: redis)
+    monkeypatch.setattr(chat_memory, "load_context_window", AsyncMock())
+
+    history = asyncio.run(chat_memory.load_history("test-user", now=now))
+
+    assert len(history) == context_max_turns * 2
+    assert history[0]["content"] == f"user-{context_max_turns}"
+    assert history[-1]["content"] == (
+        f"assistant-{context_max_turns + 1}"
+    )
+
+
 def test_stale_only_redis_key_uses_recent_database_context(monkeypatch):
     redis = FakeRedis()
     expired = (
         datetime.now(timezone.utc)
-        - timedelta(seconds=settings.REDIS_MEMORY_TTL_SECONDS + 1)
+        - timedelta(minutes=settings.CONTEXT_WINDOW_MINUTES, seconds=1)
     ).isoformat()
     redis.items = [
         json.dumps(
@@ -148,6 +184,98 @@ def test_stale_only_redis_key_uses_recent_database_context(monkeypatch):
         "fresh answer",
     ]
     assert all(turn["created_at"] == created_at.isoformat() for turn in history)
+
+
+def test_flushed_cache_drops_expired_followup_context_without_deleting_db_rows(
+    monkeypatch,
+):
+    now = datetime(2026, 12, 16, 10, 0, tzinfo=timezone.utc)
+    redis = FakeRedis()
+    recent_redis_timestamp = (now - timedelta(minutes=10)).isoformat()
+    redis.items = [
+        json.dumps(
+            {
+                "role": "user",
+                "content": "Nhà thờ Đức Bà ở đâu?",
+                "created_at": recent_redis_timestamp,
+            }
+        ),
+        json.dumps(
+            {
+                "role": "assistant",
+                "content": "Ở Quận 1.",
+                "created_at": recent_redis_timestamp,
+            }
+        ),
+    ]
+    database_rows = [
+        {
+            "user_key": "liturgy:telegram:42",
+            "user_message": "Nhà thờ Đức Bà ở đâu?",
+            "assistant_message": "Ở Quận 1.",
+            "created_at": now - timedelta(minutes=31),
+        }
+    ]
+
+    async def fetch_rows(_sql, user_key, query_now, window_seconds, limit):
+        cutoff = query_now - timedelta(seconds=window_seconds)
+        eligible = [
+            row
+            for row in database_rows
+            if row["user_key"] == user_key and row["created_at"] >= cutoff
+        ]
+        eligible.sort(key=lambda row: row["created_at"], reverse=True)
+        return eligible[:limit]
+
+    connection = SimpleNamespace(fetch=AsyncMock(side_effect=fetch_rows))
+
+    @asynccontextmanager
+    async def acquire():
+        yield connection
+
+    monkeypatch.setattr(settings, "CONTEXT_WINDOW_MINUTES", 30)
+    monkeypatch.setattr(
+        chat_memory,
+        "get_profile",
+        lambda: SimpleNamespace(name="liturgy"),
+    )
+    monkeypatch.setattr(
+        chat_history_store,
+        "get_db_pool",
+        AsyncMock(return_value=SimpleNamespace(acquire=acquire)),
+    )
+    monkeypatch.setattr(chat_memory, "get_redis", lambda: redis)
+    monkeypatch.setattr(
+        chat_memory_service,
+        "load_history",
+        lambda user_id: chat_memory.load_history(user_id, now=now),
+    )
+    answer_query = AsyncMock(
+        return_value=SimpleNamespace(
+            urgency_flag=False,
+            answer="Bạn đang hỏi nhà thờ nào?",
+        )
+    )
+    monkeypatch.setattr(chat_memory_service, "answer_query", answer_query)
+    monkeypatch.setattr(chat_memory_service, "_get_cached", AsyncMock(return_value=None))
+    monkeypatch.setattr(chat_memory_service, "_set_cached", AsyncMock())
+    monkeypatch.setattr(chat_memory_service, "append_turn", AsyncMock())
+    count_before = len(database_rows)
+
+    async def scenario():
+        await redis.flushall()
+        return await chat_memory_service.answer_with_memory(
+            "telegram:42",
+            "Nhà thờ đó có lễ lúc mấy giờ?",
+        )
+
+    result = asyncio.run(scenario())
+
+    assert result.answer == "Bạn đang hỏi nhà thờ nào?"
+    assert answer_query.await_args.kwargs["history"] == []
+    assert answer_query.await_args.kwargs["query"] == "Nhà thờ đó có lễ lúc mấy giờ?"
+    assert len(database_rows) == count_before == 1
+    assert connection.fetch.await_args.args[1] == "liturgy:telegram:42"
 
 
 def test_profiles_do_not_share_history_for_the_same_user(monkeypatch):
@@ -199,6 +327,50 @@ def test_profiles_do_not_share_history_for_the_same_user(monkeypatch):
         f"{settings.REDIS_KEY_PREFIX}:chat_ctx:v4:medical:same-user",
         f"{settings.REDIS_KEY_PREFIX}:chat_ctx:v4:liturgy:same-user",
     }
+
+
+def test_channels_do_not_share_history_for_the_same_sender(monkeypatch):
+    redis = KeyedFakeRedis()
+    queries = []
+
+    async def load_context(channel, chat_id, domain, now):
+        queries.append((channel, chat_id, domain))
+        return [
+            (
+                f"{channel} question",
+                f"{channel} answer",
+                now,
+            )
+        ]
+
+    monkeypatch.setattr(
+        chat_memory,
+        "get_profile",
+        lambda: SimpleNamespace(name="medical"),
+    )
+    monkeypatch.setattr(chat_memory, "get_redis", lambda: redis)
+    monkeypatch.setattr(chat_memory, "load_context_window", load_context)
+
+    async def scenario():
+        zalo = await chat_memory.load_history("same-user")
+        telegram = await chat_memory.load_history("telegram:same-user")
+        return zalo, telegram
+
+    zalo_history, telegram_history = asyncio.run(scenario())
+
+    assert [turn["content"] for turn in zalo_history] == [
+        "zalo question",
+        "zalo answer",
+    ]
+    assert [turn["content"] for turn in telegram_history] == [
+        "telegram question",
+        "telegram answer",
+    ]
+    assert queries == [
+        ("zalo", "same-user", "medical"),
+        ("telegram", "same-user", "medical"),
+    ]
+    assert len(redis.items_by_key) == 2
 
 
 @pytest.mark.parametrize("failure_source", ["redis", "postgres"])

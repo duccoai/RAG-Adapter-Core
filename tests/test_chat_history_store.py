@@ -1,7 +1,7 @@
 import asyncio
 import logging
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -140,8 +140,8 @@ def test_load_recent_chat_turns_limits_window_and_returns_ordered_rows(monkeypat
 def test_load_context_window_scopes_domain_and_returns_recent_rows_oldest_first(
     monkeypatch,
 ):
-    oldest = datetime(2026, 12, 16, 8, 0, tzinfo=timezone.utc)
-    newest = datetime(2026, 12, 16, 9, 0, tzinfo=timezone.utc)
+    oldest = datetime(2026, 12, 16, 9, 40, tzinfo=timezone.utc)
+    newest = datetime(2026, 12, 16, 9, 50, tzinfo=timezone.utc)
     rows = [
         {
             "user_message": "new question",
@@ -183,13 +183,104 @@ def test_load_context_window_scopes_domain_and_returns_recent_rows_oldest_first(
     assert parameters == [
         "medical:telegram:chat-1",
         now,
-        float(settings.REDIS_MEMORY_TTL_SECONDS),
-        settings.REDIS_MEMORY_MAX_TURNS,
+        float(settings.CONTEXT_WINDOW_MINUTES * 60),
+        settings.CONTEXT_MAX_TURNS,
     ]
     assert result == [
         ("old question", "old answer", oldest),
         ("new question", "new answer", newest),
     ]
+
+
+def test_load_context_window_uses_fixed_now_for_29_and_31_minute_boundary(
+    monkeypatch,
+):
+    now = datetime(2026, 12, 16, 10, 0, tzinfo=timezone.utc)
+    monkeypatch.setattr(settings, "CONTEXT_WINDOW_MINUTES", 30)
+    rows = [
+        {
+            "user_message": "29-minute question",
+            "assistant_message": "29-minute answer",
+            "created_at": now - timedelta(minutes=29),
+        },
+        {
+            "user_message": "31-minute question",
+            "assistant_message": "31-minute answer",
+            "created_at": now - timedelta(minutes=31),
+        },
+    ]
+
+    async def fetch_rows(_sql, _user_key, query_now, window_seconds, limit):
+        cutoff = query_now - timedelta(seconds=window_seconds)
+        eligible = [row for row in rows if row["created_at"] >= cutoff]
+        eligible.sort(key=lambda row: row["created_at"], reverse=True)
+        return eligible[:limit]
+
+    connection = SimpleNamespace(fetch=AsyncMock(side_effect=fetch_rows))
+
+    @asynccontextmanager
+    async def acquire():
+        yield connection
+
+    monkeypatch.setattr(
+        chat_history_store,
+        "get_db_pool",
+        AsyncMock(return_value=SimpleNamespace(acquire=acquire)),
+    )
+
+    result = asyncio.run(
+        chat_history_store.load_context_window(
+            channel="telegram",
+            chat_id="chat-1",
+            domain="medical",
+            now=now,
+        )
+    )
+
+    assert [turn[0] for turn in result] == ["29-minute question"]
+
+
+def test_load_context_window_never_exceeds_context_max_turns(monkeypatch):
+    now = datetime(2026, 12, 16, 10, 0, tzinfo=timezone.utc)
+    context_max_turns = settings.CONTEXT_MAX_TURNS
+    rows = [
+        {
+            "user_message": f"question-{index}",
+            "assistant_message": f"answer-{index}",
+            "created_at": now - timedelta(minutes=index),
+        }
+        for index in range(context_max_turns + 3)
+    ]
+
+    async def fetch_rows(_sql, _user_key, query_now, window_seconds, limit):
+        cutoff = query_now - timedelta(seconds=window_seconds)
+        eligible = [row for row in rows if row["created_at"] >= cutoff]
+        eligible.sort(key=lambda row: row["created_at"], reverse=True)
+        return eligible[:limit]
+
+    connection = SimpleNamespace(fetch=AsyncMock(side_effect=fetch_rows))
+
+    @asynccontextmanager
+    async def acquire():
+        yield connection
+
+    monkeypatch.setattr(
+        chat_history_store,
+        "get_db_pool",
+        AsyncMock(return_value=SimpleNamespace(acquire=acquire)),
+    )
+
+    result = asyncio.run(
+        chat_history_store.load_context_window(
+            channel="zalo",
+            chat_id="user-1",
+            domain="medical",
+            now=now,
+        )
+    )
+
+    assert len(result) <= context_max_turns
+    assert len(result) == context_max_turns
 
 
 def test_delete_chat_turns_scopes_delete_to_user(monkeypatch):

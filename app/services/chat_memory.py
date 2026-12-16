@@ -96,10 +96,18 @@ def _is_within_window(message: dict[str, str], cutoff: datetime) -> bool:
     return created_at >= cutoff
 
 
-async def load_history(user_id: str) -> list[dict[str, str]]:
+def _limit_context(history: list[dict[str, str]]) -> list[dict[str, str]]:
+    return history[-(settings.CONTEXT_MAX_TURNS * 2):]
+
+
+async def load_history(
+    user_id: str,
+    *,
+    now: datetime | None = None,
+) -> list[dict[str, str]]:
     """Load lịch sử cũ -> mới trong cửa sổ TTL, dùng PostgreSQL khi Redis miss."""
-    now = datetime.now(timezone.utc)
-    cutoff = now - timedelta(seconds=settings.REDIS_MEMORY_TTL_SECONDS)
+    now = now or datetime.now(timezone.utc)
+    cutoff = now - timedelta(minutes=settings.CONTEXT_WINDOW_MINUTES)
     try:
         raw_items = await get_redis().lrange(_memory_key(user_id), 0, -1)
         redis_history = [
@@ -107,6 +115,7 @@ async def load_history(user_id: str) -> list[dict[str, str]]:
             for message in (json.loads(item) for item in raw_items)
             if _is_within_window(message, cutoff)
         ]
+        redis_history = _limit_context(redis_history)
     except Exception as exc:  # noqa: BLE001
         logger.warning("Không đọc được memory (user_id=%s): %s", user_id, exc)
         raw_items = []
@@ -116,7 +125,7 @@ async def load_history(user_id: str) -> list[dict[str, str]]:
         logger.info(
             "context: turns=%d window_min=%d source=%s",
             len(redis_history) // 2,
-            settings.REDIS_MEMORY_TTL_SECONDS // 60,
+            settings.CONTEXT_WINDOW_MINUTES,
             "redis",
         )
         return redis_history
@@ -137,7 +146,7 @@ async def load_history(user_id: str) -> list[dict[str, str]]:
         )
         context_turns = []
 
-    history = [
+    history = _limit_context([
         message
         for question, answer, created_at in context_turns
         for message in (
@@ -152,11 +161,11 @@ async def load_history(user_id: str) -> list[dict[str, str]]:
                 "created_at": created_at.isoformat(),
             },
         )
-    ]
+    ])
     logger.info(
         "context: turns=%d window_min=%d source=%s",
         len(history) // 2,
-        settings.REDIS_MEMORY_TTL_SECONDS // 60,
+        settings.CONTEXT_WINDOW_MINUTES,
         "db",
     )
     if not history:
@@ -171,7 +180,7 @@ async def load_history(user_id: str) -> list[dict[str, str]]:
             _RESTORE_HISTORY_IF_EMPTY_SCRIPT,
             1,
             _memory_key(user_id),
-            settings.REDIS_MEMORY_TTL_SECONDS,
+            settings.CONTEXT_WINDOW_MINUTES * 60,
             *serialized_history,
         )
     except Exception as exc:  # noqa: BLE001
@@ -195,15 +204,15 @@ async def append_turn(
     answer: str,
     focus: str | None = None,
 ) -> None:
-    """Ghi một lượt hỏi-đáp, giữ tối đa REDIS_MEMORY_MAX_TURNS lượt, làm mới TTL."""
+    """Ghi một lượt hỏi-đáp, giữ tối đa CONTEXT_MAX_TURNS lượt."""
     key = _memory_key(user_id)
-    max_items = settings.REDIS_MEMORY_MAX_TURNS * 2  # mỗi lượt là 2 phần tử
+    max_items = settings.CONTEXT_MAX_TURNS * 2  # mỗi lượt là 2 phần tử
     turns = _turn_messages(question, answer, focus)
     try:
         async with get_redis().pipeline(transaction=True) as pipe:
             pipe.rpush(key, *turns)
             pipe.ltrim(key, -max_items, -1)
-            pipe.expire(key, settings.REDIS_MEMORY_TTL_SECONDS)
+            pipe.expire(key, settings.CONTEXT_WINDOW_MINUTES * 60)
             await pipe.execute()
     except Exception as exc:  # noqa: BLE001
         logger.warning("Không ghi được memory (user_id=%s): %s", user_id, exc)
@@ -221,7 +230,7 @@ async def append_turn_once(
         f"{_key(user_id)}\0{message_id}".encode("utf-8")
     ).hexdigest()
     marker_key = f"{settings.REDIS_KEY_PREFIX}:memory:inbound:{digest}"
-    max_items = settings.REDIS_MEMORY_MAX_TURNS * 2
+    max_items = settings.CONTEXT_MAX_TURNS * 2
     turns = _turn_messages(question, answer, focus)
     return bool(
         await get_redis().eval(
@@ -233,7 +242,7 @@ async def append_turn_once(
             turns[1],
             max_items,
             settings.INBOUND_JOB_STATE_TTL_SECONDS,
-            settings.REDIS_MEMORY_TTL_SECONDS,
+            settings.CONTEXT_WINDOW_MINUTES * 60,
         )
     )
 
