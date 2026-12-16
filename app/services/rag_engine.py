@@ -54,7 +54,7 @@ LLM_MODELS = settings.LLM_MODELS
 RETRYABLE_STATUS_CODES = {503, 504}
 MAX_MODEL_ATTEMPTS = 2
 RETRY_BACKOFF_MAX_SECONDS = 0.5
-QUERY_REWRITE_TIMEOUT_S = 3.0
+QUERY_REWRITE_TIMEOUT_S = 6.0
 MAX_REWRITTEN_QUERY_CHARS = 1000
 FALLBACK_ANSWER_CHARS = 300
 _last_rewrite_status: ContextVar[str | None] = ContextVar(
@@ -208,35 +208,58 @@ def resolve_similarity_threshold(similarity_threshold: float | None = None) -> f
     return get_profile().retrieval.similarity_threshold
 
 
-def _last_turn_content(history: list[dict[str, str]], role: str) -> str:
-    """Nội dung không rỗng gần nhất của một vai trò trong lịch sử (user hoặc assistant)."""
-    return next(
-        (
-            str(item.get("content", "")).strip()
-            for item in reversed(history)
-            if item.get("role") == role and str(item.get("content", "")).strip()
-        ),
-        "",
-    )
-
-
 def _fallback_retrieval_query(query: str, history: list[dict[str, str]]) -> str:
-    """Không viết lại được (không cần LLM): ghép câu hỏi trước của người dùng, phần đầu
-    câu trả lời gần nhất của trợ lý (chứa thực thể vừa nêu) và câu hiện tại."""
-    previous_question = _last_turn_content(history, "user")
-    previous_answer = _last_turn_content(history, "assistant")[:FALLBACK_ANSWER_CHARS]
-    parts = [part for part in (previous_question, previous_answer, query) if part]
-    combined = " ".join(parts)
-    if len(combined) > MAX_REWRITTEN_QUERY_CHARS:
-        # Câu trả lời quá dài làm vượt giới hạn: bỏ phần trả lời, giữ câu hỏi trước + câu hiện tại
-        combined = " ".join(part for part in (previous_question, query) if part)
-    if not combined or len(combined) > MAX_REWRITTEN_QUERY_CHARS:
-        logger.warning("Câu hỏi ghép fallback rỗng hoặc quá dài, dùng câu hỏi hiện tại")
+    """Không viết lại được (không cần LLM): giữ lại thực thể/chủ đề chính từ lịch sử
+    (lượt đầu + các lượt gần nhất trong giới hạn ký tự) ghép cùng câu hiện tại."""
+    entries: list[tuple[str, str]] = []
+    for item in history:
+        content = str(item.get("content", "")).strip()
+        if not content:
+            continue
+        role = str(item.get("role", ""))
+        text = content[:FALLBACK_ANSWER_CHARS] if role == "assistant" else content
+        entries.append((role, text))
+
+    if not entries:
         return query
+
+    budget = MAX_REWRITTEN_QUERY_CHARS - len(query) - 1
+    if budget <= 0:
+        logger.warning("Câu hỏi hiện tại quá dài, không ghép thêm lịch sử fallback")
+        return query
+
+    user_indices = [i for i, (role, _) in enumerate(entries) if role == "user"]
+    assistant_indices = [i for i, (role, _) in enumerate(entries) if role == "assistant"]
+    priority: list[int] = []
+    for candidate in (
+        user_indices[-1:] + user_indices[:1] + assistant_indices[:1] + assistant_indices[-1:]
+        + list(reversed(user_indices[1:-1]))
+        + list(reversed(assistant_indices[1:-1]))
+        + [i for i, (role, _) in enumerate(entries) if role not in {"user", "assistant"}]
+    ):
+        if candidate not in priority:
+            priority.append(candidate)
+
+    selected: list[int] = []
+    used = 0
+    for idx in priority:
+        piece_len = len(entries[idx][1])
+        extra = piece_len + (1 if selected else 0)
+        if used + extra <= budget:
+            selected.append(idx)
+            used += extra
+
+    if not selected:
+        logger.warning("Lịch sử fallback vượt quá giới hạn, dùng câu hỏi hiện tại")
+        return query
+
+    selected.sort()
+    combined = " ".join([*(entries[i][1] for i in selected), query])
     if combined == query:
         return query
     logger.info(
-        "Kích hoạt fallback truy xuất: ghép lịch sử gần nhất (chars=%d)",
+        "Kích hoạt fallback truy xuất: ghép lịch sử (turns=%d, chars=%d)",
+        len(selected),
         len(combined),
     )
     return combined
@@ -250,7 +273,7 @@ async def rewrite_query(
     """Viết lại câu hỏi nối tiếp để truy xuất độc lập; lỗi thì dùng fallback ghép câu hỏi trước."""
     if not settings.QUERY_REWRITE_ENABLED:
         _last_rewrite_status.set("disabled")
-        return query
+        return _fallback_retrieval_query(query, history) if history else query
     if not history:
         _last_rewrite_status.set("unchanged")
         return query
@@ -284,8 +307,13 @@ async def rewrite_query(
                 config=types.GenerateContentConfig(
                     system_instruction=(
                         "Viết lại câu hỏi cuối cùng thành một câu hỏi độc lập. "
-                        "Dựa vào lịch sử để thay đại từ (đó, này, ấy, ở đây) bằng tên thực thể "
-                        "được nhắc gần nhất, kể cả thực thể nằm trong câu trả lời của Trợ lý. "
+                        "Chỉ thay đại từ hoặc phần lược bỏ (đó, này, ấy, ở đây, trường hợp đó) "
+                        "bằng tên thực thể hoặc chủ đề chính gần nhất trong lịch sử "
+                        "(kể cả từ câu trả lời của Trợ lý). "
+                        "Không tự thêm ràng buộc phụ từ các lượt cũ (như ngôn ngữ, định dạng, "
+                        "chi tiết không được hỏi ở câu cuối); nếu câu cuối chỉ đổi một điều kiện "
+                        "so với câu ngay trước (ví dụ đổi ngày hoặc đối tượng), giữ đúng ý hỏi "
+                        "chính của câu ngay trước. "
                         "Giữ nguyên dấu tiếng Việt. Chỉ trả về duy nhất câu hỏi, "
                         "không giải thích hoặc thêm nội dung khác."
                     ),
