@@ -293,11 +293,48 @@ def test_evaluate_rewrites_follow_up_query_when_rewriter_is_supplied():
 def test_multiturn_dataset_has_histories_and_expected_sections():
     from scripts.evaluate import load_dataset
 
-    rows = load_dataset(_dataset_path("multiturn", "liturgy"))
+    for domain in ("liturgy", "medical"):
+        rows = load_dataset(_dataset_path("multiturn", domain))
 
-    assert rows
-    assert all(row["history"] for row in rows)
-    assert all("expected_sections" in row for row in rows)
+        assert rows
+        assert all(row["history"] for row in rows)
+        assert all("expected_sections" in row for row in rows)
+        assert any(row.get("question_type") == "followup" for row in rows)
+
+
+def test_group_report_separates_followup_rows(capsys):
+    from scripts.evaluate import _print_group_report
+
+    results = [
+        {
+            "answerable": True,
+            "has_context": True,
+            "first_relevant_rank": 1,
+            "question_type": "followup",
+            "out_of_scope_reason": None,
+        },
+        {
+            "answerable": True,
+            "has_context": False,
+            "first_relevant_rank": None,
+            "question_type": "follow_up",
+            "out_of_scope_reason": None,
+        },
+        {
+            "answerable": False,
+            "has_context": False,
+            "first_relevant_rank": None,
+            "question_type": "followup",
+            "out_of_scope_reason": "outside_domain",
+        },
+    ]
+
+    _print_group_report(results)
+    output = capsys.readouterr().out
+
+    assert "Follow-up" in output
+    assert "50.0%" in output
+    assert "100.0% (1/1)" in output
 
 
 def test_liturgy_scope_datasets_have_valid_labels_and_minimum_policy_samples():

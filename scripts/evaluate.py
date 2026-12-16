@@ -1,6 +1,7 @@
 import argparse
 import asyncio
 import json
+import logging
 import math
 import os
 import subprocess
@@ -311,6 +312,50 @@ def _print_group_report(results: Sequence[dict[str, Any]]) -> None:
             )
         )
 
+    followup_all = [
+        result
+        for result in results
+        if result.get("question_type") in {"followup", "follow_up"}
+    ]
+    if followup_all:
+        followup_answerable = [
+            result
+            for result in followup_all
+            if result["answerable"] and not _is_scope_policy_question(result)
+        ]
+        followup_oos = [result for result in followup_all if not result["answerable"]]
+        if followup_answerable:
+            hits = [
+                result
+                for result in followup_answerable
+                if result["first_relevant_rank"] is not None
+            ]
+            reciprocal_ranks = [
+                1 / result["first_relevant_rank"]
+                if result["first_relevant_rank"] is not None
+                else 0.0
+                for result in followup_answerable
+            ]
+            hit_rate = f"{len(hits) / len(followup_answerable):.1%}"
+            mrr = f"{sum(reciprocal_ranks) / len(followup_answerable):.4f}"
+        else:
+            hit_rate = "—"
+            mrr = "—"
+        if followup_oos:
+            refusals = sum(not result["has_context"] for result in followup_oos)
+            refusal_rate = f"{refusals / len(followup_oos):.1%} ({refusals}/{len(followup_oos)})"
+        else:
+            refusal_rate = "—"
+        rows.append(
+            (
+                "Follow-up",
+                str(len(followup_all)),
+                hit_rate,
+                mrr,
+                refusal_rate,
+            )
+        )
+
     if not rows:
         return
     labels = ("Nhóm", "Số câu", "Hit@3", "MRR", "Từ chối đúng")
@@ -591,6 +636,10 @@ def main() -> None:
         sys.stdout.reconfigure(encoding="utf-8")
     if hasattr(sys.stderr, "reconfigure"):
         sys.stderr.reconfigure(encoding="utf-8")
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+    )
     parser = argparse.ArgumentParser(
         description="Đánh giá truy xuất tài liệu bằng PostgreSQL/pgvector trên localhost."
     )
