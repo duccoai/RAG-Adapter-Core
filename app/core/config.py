@@ -38,6 +38,10 @@ class Settings(BaseSettings):
         ]
     )
     QUERY_REWRITE_ENABLED: bool = False
+    QUERY_REWRITE_TIMEOUT_S: float = Field(default=6.0, gt=0)
+    QUERY_REWRITE_MODEL: str = ""
+    CONTEXT_WINDOW_MINUTES: int = Field(default=30, gt=0)
+    CONTEXT_MAX_TURNS: int = Field(default=10, gt=0)
     EMBEDDING_DIMENSIONS: int = 768        # Chuẩn Matryoshka tối ưu HNSW (< 2000d)
     EMBEDDING_BATCH_SIZE: int = 64         # Số chunks tối đa mỗi request API (50-100 để tránh 429)
     EMBEDDING_MAX_CONCURRENCY: int = 1     # Số batch chạy song song (1 = tuần tự, tránh dồn request)
@@ -75,9 +79,7 @@ class Settings(BaseSettings):
     REDIS_URL: str = 'redis://localhost:6379/0'
     REDIS_KEY_PREFIX: str = "medrag"           # Tiền tố mọi khóa, tránh đụng khóa của dự án khác
     REDIS_SOCKET_TIMEOUT: float = 2.0          # Timeout kết nối và thao tác Redis (giây)
-    REDIS_MEMORY_MAX_TURNS: int = 5            # Số lượt hỏi-đáp giữ lại cho mỗi user
     REDIS_MEMORY_MAX_CHARS: int = 500          # Cắt mỗi nội dung lịch sử để không phình prompt
-    REDIS_MEMORY_TTL_SECONDS: int = 86400      # Hội thoại hết hạn sau 24 giờ không hoạt động
     REDIS_CACHE_TTL_SECONDS: int = 3600        # Cache câu trả lời sống 1 giờ
     INBOUND_QUEUE_RETRY_DELAY_SECONDS: float = 180.0  # PEL idle trước khi worker khác reclaim
     INBOUND_MESSAGE_TIMEOUT_SECONDS: float = 120.0

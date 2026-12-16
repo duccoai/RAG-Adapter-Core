@@ -79,9 +79,9 @@ def test_append_then_load_keeps_order():
     assert history[2]["created_at"] == history[3]["created_at"]
 
 
-# Ca 2: ghi nhiều hơn REDIS_MEMORY_MAX_TURNS lượt thì chỉ giữ lượt mới nhất
+# Ca 2: ghi nhiều hơn CONTEXT_MAX_TURNS lượt thì chỉ giữ lượt mới nhất
 def test_keeps_only_latest_turns(monkeypatch):
-    monkeypatch.setattr(settings, "REDIS_MEMORY_MAX_TURNS", 2)
+    monkeypatch.setattr(settings, "CONTEXT_MAX_TURNS", 2)
 
     async def scenario():
         for i in range(1, 4):
@@ -94,7 +94,7 @@ def test_keeps_only_latest_turns(monkeypatch):
     assert [turn["content"] for turn in history] == ["q2", "a2", "q3", "a3"]
 
 
-# Ca 3: sau append_turn, TTL của khóa > 0 và <= REDIS_MEMORY_TTL_SECONDS
+# Ca 3: sau append_turn, TTL bằng cửa sổ context
 def test_memory_key_has_ttl_within_limit():
     async def scenario():
         await append_turn(USER, question="q", answer="a")
@@ -103,7 +103,7 @@ def test_memory_key_has_ttl_within_limit():
 
     ttl = _run(scenario())
 
-    assert 0 < ttl <= settings.REDIS_MEMORY_TTL_SECONDS
+    assert 0 < ttl <= settings.CONTEXT_WINDOW_MINUTES * 60
 
 
 def test_memory_keys_include_profile_name(monkeypatch):

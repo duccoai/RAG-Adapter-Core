@@ -159,3 +159,42 @@ def test_query_rewrite_is_disabled_by_default(monkeypatch):
     )
 
     assert settings.QUERY_REWRITE_ENABLED is False
+
+
+def test_query_rewrite_and_context_settings_have_expected_defaults(monkeypatch):
+    for name in (
+        "QUERY_REWRITE_TIMEOUT_S",
+        "QUERY_REWRITE_MODEL",
+        "CONTEXT_WINDOW_MINUTES",
+        "CONTEXT_MAX_TURNS",
+    ):
+        monkeypatch.delenv(name, raising=False)
+
+    settings = Settings(
+        _env_file=None,
+        GEMINI_API_KEY="test",
+        POSTGRES_PASSWORD="test",
+    )
+
+    assert settings.QUERY_REWRITE_TIMEOUT_S == 6.0
+    assert settings.QUERY_REWRITE_MODEL == ""
+    assert settings.CONTEXT_WINDOW_MINUTES == 30
+    assert settings.CONTEXT_MAX_TURNS == 10
+
+
+def test_query_rewrite_and_context_settings_accept_environment_overrides(monkeypatch):
+    monkeypatch.setenv("QUERY_REWRITE_TIMEOUT_S", "2.5")
+    monkeypatch.setenv("QUERY_REWRITE_MODEL", "rewrite-model")
+    monkeypatch.setenv("CONTEXT_WINDOW_MINUTES", "45")
+    monkeypatch.setenv("CONTEXT_MAX_TURNS", "7")
+
+    settings = Settings(
+        _env_file=None,
+        GEMINI_API_KEY="test",
+        POSTGRES_PASSWORD="test",
+    )
+
+    assert settings.QUERY_REWRITE_TIMEOUT_S == 2.5
+    assert settings.QUERY_REWRITE_MODEL == "rewrite-model"
+    assert settings.CONTEXT_WINDOW_MINUTES == 45
+    assert settings.CONTEXT_MAX_TURNS == 7

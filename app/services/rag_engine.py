@@ -54,7 +54,6 @@ LLM_MODELS = settings.LLM_MODELS
 RETRYABLE_STATUS_CODES = {503, 504}
 MAX_MODEL_ATTEMPTS = 2
 RETRY_BACKOFF_MAX_SECONDS = 0.5
-QUERY_REWRITE_TIMEOUT_S = 6.0
 MAX_REWRITTEN_QUERY_CHARS = 1000
 FALLBACK_ANSWER_CHARS = 300
 _last_rewrite_status: ContextVar[str | None] = ContextVar(
@@ -286,7 +285,7 @@ async def rewrite_query(
         _last_rewrite_status.set("unchanged")
         return query
 
-    timeout = QUERY_REWRITE_TIMEOUT_S
+    timeout = settings.QUERY_REWRITE_TIMEOUT_S
     if deadline is not None:
         timeout = min(timeout, deadline - time.monotonic())
     if timeout <= 0:
@@ -294,9 +293,8 @@ async def rewrite_query(
         _last_rewrite_status.set("timeout")
         return _fallback_retrieval_query(query, history)
 
-    model = next(
-        (name for name in reversed(LLM_MODELS) if "lite" in name.casefold()),
-        LLM_MODELS[-1] if LLM_MODELS else None,
+    model = settings.QUERY_REWRITE_MODEL.strip() or (
+        LLM_MODELS[0] if LLM_MODELS else None
     )
     if model is None:
         logger.warning("Không có model LLM để viết lại câu hỏi")

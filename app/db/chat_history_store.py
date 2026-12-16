@@ -157,8 +157,8 @@ async def load_context_window(
             _SELECT_CONTEXT_WINDOW_SQL,
             user_key,
             now,
-            float(settings.REDIS_MEMORY_TTL_SECONDS),
-            settings.REDIS_MEMORY_MAX_TURNS,
+            float(settings.CONTEXT_WINDOW_MINUTES * 60),
+            settings.CONTEXT_MAX_TURNS,
         )
     return [
         (row["user_message"], row["assistant_message"], row["created_at"])

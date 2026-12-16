@@ -253,6 +253,11 @@ Chỉ liệt kê tên biến. Giá trị thật không được ghi vào README 
 | `GEMINI_API_KEY` | Có | API key Google AI Studio |
 | `POSTGRES_PASSWORD` | Có | Mật khẩu PostgreSQL |
 | `DOMAIN_PROFILE` | Không | Profile dữ liệu (mặc định `default`) |
+| `QUERY_REWRITE_ENABLED` | Không | Bật viết lại câu hỏi nối tiếp (mặc định `false`) |
+| `QUERY_REWRITE_TIMEOUT_S` | Không | Timeout viết lại câu hỏi (mặc định 6 giây) |
+| `QUERY_REWRITE_MODEL` | Không | Model viết lại; để trống dùng model chính đầu tiên trong `LLM_MODELS` |
+| `CONTEXT_WINDOW_MINUTES` | Không | Tuổi tối đa của ngữ cảnh hội thoại (mặc định 30 phút) |
+| `CONTEXT_MAX_TURNS` | Không | Số lượt hội thoại tối đa đưa vào ngữ cảnh (mặc định 10) |
 | `POSTGRES_SERVER`, `POSTGRES_PORT`, `POSTGRES_USER`, `POSTGRES_DB` | Không | Kết nối PostgreSQL; `POSTGRES_DB` mặc định `rag_db` |
 | `REDIS_URL`, `REDIS_KEY_PREFIX` | Không | Kết nối và tiền tố khóa Redis |
 | `INBOUND_QUEUE_RETRY_DELAY_SECONDS` | Không | Ngưỡng idle trước khi reclaim message pending (mặc định 180 giây) |
@@ -265,7 +270,7 @@ Chỉ liệt kê tên biến. Giá trị thật không được ghi vào README 
 | `ZALO_APP_ID`, `ZALO_APP_SECRET`, `ZALO_OA_SECRET_KEY` | Khi bật Zalo | Thông tin ứng dụng và khóa xác minh webhook của Zalo OA |
 | `ZALO_OA_ACCESS_TOKEN`, `ZALO_OA_REFRESH_TOKEN` | Khi bật Zalo | Token ban đầu của OA, sau đó được làm mới tự động |
 
-Các tham số điều tiết khác (timeout, kích thước batch, TTL bộ nhớ, giới hạn độ dài tin) có giá trị mặc định trong [app/core/config.py](./app/core/config.py).
+`LLM_MODELS` là danh sách theo thứ tự ưu tiên, model đầu tiên là model chính. Khi `QUERY_REWRITE_MODEL` để trống, viết lại câu hỏi dùng model chính này; việc chọn model không dựa trên tên có chứa `"lite"`. Các giá trị ví dụ có trong [.env.example](./.env.example).
 
 ---
 

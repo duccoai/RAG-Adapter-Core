@@ -138,7 +138,7 @@ def test_rewrite_query_returns_original_when_disabled_or_without_history(monkeyp
 
 def test_rewrite_query_timeout_is_bounded_by_remaining_deadline(monkeypatch):
     monkeypatch.setattr(rag_engine.settings, "QUERY_REWRITE_ENABLED", True)
-    monkeypatch.setattr(rag_engine, "QUERY_REWRITE_TIMEOUT_S", 0.2)
+    monkeypatch.setattr(rag_engine.settings, "QUERY_REWRITE_TIMEOUT_S", 0.2)
 
     async def hang(*_args, **_kwargs):
         await asyncio.Event().wait()
@@ -264,8 +264,14 @@ def test_rewrite_query_falls_back_when_deadline_has_expired(monkeypatch):
     mock_generate.assert_not_awaited()
 
 
-def test_rewrite_query_uses_lightest_lite_model_and_preserves_vietnamese(monkeypatch):
+def test_rewrite_query_defaults_to_primary_model_and_preserves_vietnamese(monkeypatch):
     monkeypatch.setattr(rag_engine.settings, "QUERY_REWRITE_ENABLED", True)
+    monkeypatch.setattr(rag_engine.settings, "QUERY_REWRITE_MODEL", "")
+    monkeypatch.setattr(
+        rag_engine,
+        "LLM_MODELS",
+        ["current-primary", "secondary-lite"],
+    )
     response = MagicMock(text="  Anh ấy bị sốt xuất huyết thì nên làm gì?  ")
     mock_generate = AsyncMock(return_value=response)
     history = [{"role": "user", "content": "Bệnh nhân tên An."}]
@@ -273,11 +279,27 @@ def test_rewrite_query_uses_lightest_lite_model_and_preserves_vietnamese(monkeyp
         result = asyncio.run(rag_engine.rewrite_query("Anh ấy bị sao?", history))
 
     assert result == "Anh ấy bị sốt xuất huyết thì nên làm gì?"
-    assert mock_generate.call_args.kwargs["model"] == rag_engine.LLM_MODELS[-1]
+    assert mock_generate.call_args.kwargs["model"] == "current-primary"
     assert "Bệnh nhân tên An." in mock_generate.call_args.kwargs["contents"]
     assert "Giữ nguyên dấu tiếng Việt." in (
         mock_generate.call_args.kwargs["config"].system_instruction
     )
+
+
+def test_rewrite_query_uses_configured_model_override(monkeypatch):
+    monkeypatch.setattr(rag_engine.settings, "QUERY_REWRITE_ENABLED", True)
+    monkeypatch.setattr(rag_engine.settings, "QUERY_REWRITE_MODEL", "rewrite-model")
+    mock_generate = AsyncMock(return_value=MagicMock(text="Câu hỏi độc lập"))
+
+    with patch.object(rag_engine.client.aio.models, "generate_content", mock_generate):
+        asyncio.run(
+            rag_engine.rewrite_query(
+                "Câu hỏi tiếp theo",
+                [{"role": "user", "content": "Lịch sử"}],
+            )
+        )
+
+    assert mock_generate.call_args.kwargs["model"] == "rewrite-model"
 
 
 @pytest.mark.parametrize(
@@ -472,7 +494,6 @@ def test_rewrite_fallback_keeps_earliest_entity_and_latest_turn_when_history_exc
     assert "Nhà thờ Đức Bà Sài Gòn." in result
     assert "Nhà thờ đó có lễ sau 18h không?" in result
     assert result.endswith("Còn thứ Bảy?")
-    assert rag_engine.QUERY_REWRITE_TIMEOUT_S == 6.0
 
 
 def test_rewrite_fallback_returns_query_when_history_content_is_blank(monkeypatch):
