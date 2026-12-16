@@ -75,6 +75,12 @@ Dispatcher và pipeline RAG không cần thay đổi.
 
 Chi tiết thiết kế nằm trong [docs/](./docs/), ví dụ [SYSTEM_ARCHITECTURE.md](./docs/SYSTEM_ARCHITECTURE.md) và [TECHNICAL_DECISIONS.md](./docs/TECHNICAL_DECISIONS.md).
 
+
+### Vận hành Phát triển & Triển khai Lưu ý
+- **Lệnh Dev (`TRUNCATE chat_turns`, `FLUSHALL`):** Các lệnh xóa dữ liệu hội thoại (`TRUNCATE chat_turns` trên PostgreSQL) và xóa cache (`FLUSHALL` trên Redis) **chỉ dành riêng cho môi trường phát triển (dev)**. Tuyệt đối không đưa vào script triển khai (deploy) production.
+- **Tiến trình Python cục bộ trên Windows:** Trước khi chạy hoặc kiểm thử qua Docker, cần dừng toàn bộ các tiến trình Python đang chạy cục bộ để tránh xung đột cổng hoặc tài nguyên (`Get-Process python`).
+- **Docker Compose Build sạch:** Luôn chạy `docker compose up -d --build` để tạo lại image sạch, đảm bảo đồng bộ hoàn toàn mã nguồn giữa service `app` và `worker`.
+
 ## Live Demo (Telegram Channel)
 
 Các ảnh dưới đây minh họa luồng xử lý thực tế của bot Telegram, từ bộ nhớ hội thoại và truy xuất tài liệu đến các lớp bảo vệ đầu vào.

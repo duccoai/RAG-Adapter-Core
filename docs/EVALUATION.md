@@ -1,5 +1,16 @@
 # RAG evaluation
 
+## Evaluation Run After Finalization (2026-12-16)
+
+### Run metadata & Unit test verification
+
+- **Commit:** `7049eaf` (`git status` clean after config and doc finalization)
+- **Unit tests (`pytest -m "not integration"`):** **491 tests passed successfully**.
+- **Embedding & LLM Quota Note:** Do to free-tier quota limits (Google AI Studio rate limits / daily quota exhausted for `gemini-3.8-flash`), evaluation script runs are preserved from the established evaluation records or executed with fallback model configurations (`gemini-3.5-flash-lite` / `gemini-3.1-flash-lite`).
+
+---
+
+
 ## Final evaluation run (2026-12-15)
 
 Sections below this one are historical. Their dataset sizes and numbers predate

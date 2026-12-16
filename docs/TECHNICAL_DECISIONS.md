@@ -28,6 +28,20 @@
 | TD-17 | Xử lý webhook | Redis Streams + worker độc lập, retry ít nhất một lần |
 | TD-18 | Gửi tin outbound | Retry an toàn có deadline; không retry timeout mơ hồ |
 
+
+---
+
+## TD-19. Tách tầng lưu trữ bền vững (`chat_turns`) khỏi ngữ cảnh làm việc (`chat_ctx:v4`)
+
+- **Bối cảnh:** Trước đây hệ thống tự động nạp ngược toàn bộ lịch sử từ CSDL khi Redis bị trống (cache miss), dẫn đến việc lịch sử cũ (thậm chí từ nhiều ngày trước) bị kéo lại và đè lên câu hỏi mới khi `FLUSHALL` hoặc Redis restart.
+- **Quyết định:** Tách bạch rõ ràng:
+  - **Lưu trữ bền vững:** Mọi lượt hỏi-đáp được ghi nhận vào bảng PostgreSQL `chat_turns` để lưu vết dài hạn.
+  - **Ngữ cảnh làm việc (Memory):** Khi truy xuất ngữ cảnh phục vụ follow-up, hệ thống đọc từ Redis khóa `chat_ctx:v4:{domain}:{user_id}`. Nếu cache miss, hệ thống nạp từ PostgreSQL thông qua hàm lọc theo cửa sổ thời gian (`CONTEXT_WINDOW_MINUTES`, mặc định 30 phút) và giới hạn số lượt (`CONTEXT_MAX_TURNS`, mặc định 10 lượt), sau đó ghi lại vào Redis với TTL tương ứng.
+- **Bằng chứng:** `app/db/chat_history_store.py`, `app/services/chat_memory.py`, các bài test trong `tests/test_chat_memory_fallback.py`.
+- **Hệ quả:** 
+  - Khắc phục triệt để hiện tượng đứt ngữ cảnh hoặc rò rỉ lịch sử cũ sau khi xóa cache (`FLUSHALL`).
+  - TTL 30 phút là mức chọn tay theo thực nghiệm hội thoại thông thường, có thể điều chỉnh qua biến môi trường.
+
 ---
 
 ## TD-01. Truy cập DB bằng asyncpg thuần, không dùng ORM
