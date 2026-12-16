@@ -21,6 +21,7 @@ RewriteFunction = Callable[[str, list[dict[str, str]]], Awaitable[str]]
 AnswerFunction = Callable[[str, list[dict[str, str]] | None], Awaitable[str]]
 _POLICY_QUESTION_TYPES = {"listing", "count"}
 _EXPECTED_SCOPE_TYPES = {"lookup", "listing", "count"}
+_FOLLOWUP_TYPES = {"followup", "follow_up"}
 
 
 def load_dataset(path: Path) -> list[dict[str, Any]]:
@@ -92,6 +93,8 @@ def load_dataset(path: Path) -> list[dict[str, Any]]:
                     f"{path}:{line_number}: câu trả lời được phải có mục kỳ vọng; "
                     "câu ngoài phạm vi phải có danh sách mục rỗng."
                 )
+            if row.get("question_type") in _FOLLOWUP_TYPES and row["answerable"]:
+                _validate_expected_referent(row, path, line_number)
             rows.append(row)
 
     if not rows:
@@ -101,6 +104,39 @@ def load_dataset(path: Path) -> list[dict[str, Any]]:
     if not any(not row["answerable"] for row in rows):
         raise ValueError(f"Tập dữ liệu không có câu hỏi ngoài phạm vi: {path}")
     return rows
+
+
+def _validate_expected_referent(row: dict[str, Any], path: Path, line_number: int) -> None:
+    """Dòng follow-up có câu trả lời phải nêu đối tượng kỳ vọng (chuỗi hoặc danh sách chuỗi)."""
+    referent = row.get("expected_referent")
+    names = [referent] if isinstance(referent, str) else referent
+    if (
+        not isinstance(names, list)
+        or not names
+        or any(not isinstance(name, str) or not name.strip() for name in names)
+    ):
+        raise ValueError(
+            f"{path}:{line_number}: dòng follow-up phải có 'expected_referent' "
+            "là chuỗi hoặc danh sách chuỗi không rỗng."
+        )
+    excluded = row.get("excluded_referents", [])
+    if not isinstance(excluded, list) or any(
+        not isinstance(name, str) or not name.strip() for name in excluded
+    ):
+        raise ValueError(
+            f"{path}:{line_number}: 'excluded_referents' phải là danh sách chuỗi."
+        )
+
+
+def _referent_correct(answer: str, row: dict[str, Any]) -> bool:
+    """Đúng đối tượng khi câu trả lời nêu ít nhất một referent kỳ vọng và không nêu referent bị loại."""
+    text = _normalize_section(answer)
+    referent = row.get("expected_referent")
+    expected = [referent] if isinstance(referent, str) else (referent or [])
+    excluded = row.get("excluded_referents", [])
+    mentions_expected = any(_normalize_section(name) in text for name in expected)
+    mentions_excluded = any(_normalize_section(name) in text for name in excluded)
+    return mentions_expected and not mentions_excluded
 
 
 def _dataset_path(split: str, domain_profile: str) -> Path:
@@ -185,6 +221,11 @@ async def evaluate_questions(
                 "expected_scope": row.get("expected_scope"),
                 "out_of_scope_reason": row.get("out_of_scope_reason"),
                 "generated_answer": generated_answer,
+                "referent_correct": (
+                    _referent_correct(generated_answer, row)
+                    if generated_answer is not None and row.get("expected_referent")
+                    else None
+                ),
             }
         )
     return results
@@ -312,10 +353,11 @@ def _print_group_report(results: Sequence[dict[str, Any]]) -> None:
             )
         )
 
+    referent_line: str | None = None
     followup_all = [
         result
         for result in results
-        if result.get("question_type") in {"followup", "follow_up"}
+        if result.get("question_type") in _FOLLOWUP_TYPES
     ]
     if followup_all:
         followup_answerable = [
@@ -323,6 +365,18 @@ def _print_group_report(results: Sequence[dict[str, Any]]) -> None:
             for result in followup_all
             if result["answerable"] and not _is_scope_policy_question(result)
         ]
+        referent_checked = [
+            result
+            for result in followup_answerable
+            if result.get("referent_correct") is not None
+        ]
+        if referent_checked:
+            referent_hits = sum(bool(result["referent_correct"]) for result in referent_checked)
+            referent_line = (
+                "Đúng đối tượng (follow-up có kiểm tra): "
+                f"{referent_hits}/{len(referent_checked)} "
+                f"({referent_hits / len(referent_checked):.1%})"
+            )
         followup_oos = [result for result in followup_all if not result["answerable"]]
         if followup_answerable:
             hits = [
@@ -371,6 +425,8 @@ def _print_group_report(results: Sequence[dict[str, Any]]) -> None:
     for row in rows:
         print("| " + " | ".join(value.ljust(widths[i]) for i, value in enumerate(row)) + " |")
     print(border)
+    if referent_line is not None:
+        print(referent_line)
 
 
 def _git_commit() -> str:
