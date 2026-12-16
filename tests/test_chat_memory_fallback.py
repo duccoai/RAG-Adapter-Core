@@ -1,5 +1,7 @@
 import asyncio
 import json
+import logging
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -47,12 +49,13 @@ class KeyedFakeRedis(FakeRedis):
         return list(self.items_by_key[key])
 
 
-def test_cache_miss_restores_recent_postgres_turns_in_order(monkeypatch):
+def test_cache_miss_restores_recent_postgres_turns_in_order(monkeypatch, caplog):
     redis = FakeRedis()
-    turns = [(f"q{i}", f"a{i}") for i in range(1, 6)]
-    load_recent = AsyncMock(return_value=turns)
+    created_at = datetime.now(timezone.utc)
+    turns = [(f"q{i}", f"a{i}", created_at) for i in range(1, 6)]
+    load_context = AsyncMock(return_value=turns)
     monkeypatch.setattr(chat_memory, "get_redis", lambda: redis)
-    monkeypatch.setattr(chat_memory, "load_recent_chat_turns", load_recent)
+    monkeypatch.setattr(chat_memory, "load_context_window", load_context)
     user_key = "test-user"
 
     async def scenario():
@@ -60,13 +63,14 @@ def test_cache_miss_restores_recent_postgres_turns_in_order(monkeypatch):
         cached_history = await chat_memory.load_history(user_key)
         return history, cached_history
 
-    history, cached_history = asyncio.run(scenario())
+    with caplog.at_level(logging.INFO, logger=chat_memory.__name__):
+        history, cached_history = asyncio.run(scenario())
     expected = [
         message
-        for question, answer in turns
+        for question, answer, timestamp in turns
         for message in (
-            {"role": "user", "content": question},
-            {"role": "assistant", "content": answer},
+            {"role": "user", "content": question, "created_at": timestamp.isoformat()},
+            {"role": "assistant", "content": answer, "created_at": timestamp.isoformat()},
         )
     ]
 
@@ -74,23 +78,95 @@ def test_cache_miss_restores_recent_postgres_turns_in_order(monkeypatch):
     assert cached_history == expected
     assert [json.loads(item) for item in redis.items] == expected
     assert redis.expiry == settings.REDIS_MEMORY_TTL_SECONDS
-    load_recent.assert_awaited_once_with(
-        chat_memory._key(user_key),
-        limit=settings.REDIS_MEMORY_MAX_TURNS,
-        within_seconds=settings.REDIS_MEMORY_TTL_SECONDS,
+    assert "context: turns=5 " in caplog.text
+    assert "source=db" in caplog.text
+    assert "q1" not in caplog.text
+    load_context.assert_awaited_once_with(
+        channel="zalo",
+        chat_id=user_key,
+        domain=chat_memory.get_profile().name,
+        now=load_context.await_args.kwargs["now"],
     )
+
+
+def test_redis_history_filters_expired_turns_and_logs_only_context_metadata(
+    monkeypatch,
+    caplog,
+):
+    redis = FakeRedis()
+    now = datetime.now(timezone.utc)
+    expired = (now - timedelta(seconds=settings.REDIS_MEMORY_TTL_SECONDS + 1)).isoformat()
+    current = now.isoformat()
+    redis.items = [
+        json.dumps({"role": "user", "content": "expired question", "created_at": expired}),
+        json.dumps({"role": "assistant", "content": "expired answer", "created_at": expired}),
+        json.dumps({"role": "user", "content": "private question", "created_at": current}),
+        json.dumps({"role": "assistant", "content": "private answer", "created_at": current}),
+    ]
+    load_context = AsyncMock()
+    monkeypatch.setattr(chat_memory, "get_redis", lambda: redis)
+    monkeypatch.setattr(chat_memory, "load_context_window", load_context)
+
+    with caplog.at_level(logging.INFO, logger=chat_memory.__name__):
+        history = asyncio.run(chat_memory.load_history("test-user"))
+
+    assert [turn["content"] for turn in history] == [
+        "private question",
+        "private answer",
+    ]
+    assert "context: turns=1 window_min=" in caplog.text
+    assert "source=redis" in caplog.text
+    assert "private question" not in caplog.text
+    load_context.assert_not_awaited()
+
+
+def test_stale_only_redis_key_uses_recent_database_context(monkeypatch):
+    redis = FakeRedis()
+    expired = (
+        datetime.now(timezone.utc)
+        - timedelta(seconds=settings.REDIS_MEMORY_TTL_SECONDS + 1)
+    ).isoformat()
+    redis.items = [
+        json.dumps(
+            {"role": "user", "content": "expired question", "created_at": expired}
+        ),
+        json.dumps(
+            {"role": "assistant", "content": "expired answer", "created_at": expired}
+        ),
+    ]
+    created_at = datetime.now(timezone.utc)
+    load_context = AsyncMock(
+        return_value=[("fresh question", "fresh answer", created_at)]
+    )
+    monkeypatch.setattr(chat_memory, "get_redis", lambda: redis)
+    monkeypatch.setattr(chat_memory, "load_context_window", load_context)
+
+    history = asyncio.run(chat_memory.load_history("test-user"))
+
+    assert [turn["content"] for turn in history] == [
+        "fresh question",
+        "fresh answer",
+    ]
+    assert all(turn["created_at"] == created_at.isoformat() for turn in history)
 
 
 def test_profiles_do_not_share_history_for_the_same_user(monkeypatch):
     redis = KeyedFakeRedis()
     active_profile = ["medical"]
     database_turns = {
-        "medical:same-user": [("medical question", "medical answer")],
-        "liturgy:same-user": [("liturgy question", "liturgy answer")],
+        "medical:same-user": [
+            ("medical question", "medical answer", datetime.now(timezone.utc))
+        ],
+        "liturgy:same-user": [
+            ("liturgy question", "liturgy answer", datetime.now(timezone.utc))
+        ],
     }
     queried_keys = []
 
-    async def load_recent(user_key, **_kwargs):
+    async def load_context(channel, chat_id, domain, now):
+        assert channel == "zalo"
+        assert isinstance(now, datetime)
+        user_key = f"{domain}:{chat_id}"
         queried_keys.append(user_key)
         return database_turns[user_key]
 
@@ -100,7 +176,7 @@ def test_profiles_do_not_share_history_for_the_same_user(monkeypatch):
         lambda: SimpleNamespace(name=active_profile[0]),
     )
     monkeypatch.setattr(chat_memory, "get_redis", lambda: redis)
-    monkeypatch.setattr(chat_memory, "load_recent_chat_turns", load_recent)
+    monkeypatch.setattr(chat_memory, "load_context_window", load_context)
 
     async def scenario():
         medical_history = await chat_memory.load_history("same-user")
@@ -120,8 +196,8 @@ def test_profiles_do_not_share_history_for_the_same_user(monkeypatch):
     ]
     assert queried_keys == ["medical:same-user", "liturgy:same-user"]
     assert set(redis.items_by_key) == {
-        f"{settings.REDIS_KEY_PREFIX}:memory:medical:same-user",
-        f"{settings.REDIS_KEY_PREFIX}:memory:liturgy:same-user",
+        f"{settings.REDIS_KEY_PREFIX}:chat_ctx:v4:medical:same-user",
+        f"{settings.REDIS_KEY_PREFIX}:chat_ctx:v4:liturgy:same-user",
     }
 
 
@@ -163,7 +239,7 @@ def test_reset_clears_both_stores_and_history_is_not_restored(monkeypatch):
     load_recent = AsyncMock(side_effect=lambda *_args, **_kwargs: list(database_turns))
     monkeypatch.setattr(chat_memory, "get_redis", lambda: redis)
     monkeypatch.setattr(chat_memory, "delete_chat_turns", delete_turns)
-    monkeypatch.setattr(chat_memory, "load_recent_chat_turns", load_recent)
+    monkeypatch.setattr(chat_memory, "load_context_window", load_recent)
 
     async def scenario():
         await chat_memory.clear_history("test-user")
@@ -174,8 +250,4 @@ def test_reset_clears_both_stores_and_history_is_not_restored(monkeypatch):
     assert redis.deleted_key == chat_memory._memory_key("test-user")
     assert database_turns == []
     assert redis.eval_calls == 0
-    load_recent.assert_awaited_once_with(
-        chat_memory._key("test-user"),
-        limit=settings.REDIS_MEMORY_MAX_TURNS,
-        within_seconds=settings.REDIS_MEMORY_TTL_SECONDS,
-    )
+    load_recent.assert_awaited_once()

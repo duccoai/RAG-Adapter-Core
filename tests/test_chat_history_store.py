@@ -1,9 +1,11 @@
 import asyncio
 import logging
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
+from app.core.config import settings
 from app.db import chat_history_store
 
 
@@ -133,6 +135,61 @@ def test_load_recent_chat_turns_limits_window_and_returns_ordered_rows(monkeypat
     assert "ORDER BY created_at ASC, id ASC" in sql
     assert parameters == ["test-user", 86400.0, 5]
     assert result == [("old question", "old answer"), ("new question", "new answer")]
+
+
+def test_load_context_window_scopes_domain_and_returns_recent_rows_oldest_first(
+    monkeypatch,
+):
+    oldest = datetime(2026, 12, 16, 8, 0, tzinfo=timezone.utc)
+    newest = datetime(2026, 12, 16, 9, 0, tzinfo=timezone.utc)
+    rows = [
+        {
+            "user_message": "new question",
+            "assistant_message": "new answer",
+            "created_at": newest,
+        },
+        {
+            "user_message": "old question",
+            "assistant_message": "old answer",
+            "created_at": oldest,
+        },
+    ]
+    connection = SimpleNamespace(fetch=AsyncMock(return_value=rows))
+
+    @asynccontextmanager
+    async def acquire():
+        yield connection
+
+    monkeypatch.setattr(
+        chat_history_store,
+        "get_db_pool",
+        AsyncMock(return_value=SimpleNamespace(acquire=acquire)),
+    )
+    now = datetime(2026, 12, 16, 10, 0, tzinfo=timezone.utc)
+
+    result = asyncio.run(
+        chat_history_store.load_context_window(
+            channel="telegram",
+            chat_id="chat-1",
+            domain="medical",
+            now=now,
+        )
+    )
+
+    sql, *parameters = connection.fetch.await_args.args
+    assert "created_at >= $2::timestamptz" in sql
+    assert "ORDER BY created_at DESC, id DESC" in sql
+    assert "LIMIT $4" in sql
+    assert parameters == [
+        "medical:telegram:chat-1",
+        now,
+        float(settings.REDIS_MEMORY_TTL_SECONDS),
+        settings.REDIS_MEMORY_MAX_TURNS,
+    ]
+    assert result == [
+        ("old question", "old answer", oldest),
+        ("new question", "new answer", newest),
+    ]
 
 
 def test_delete_chat_turns_scopes_delete_to_user(monkeypatch):

@@ -58,7 +58,7 @@ def _answer(
 @pytest.fixture(autouse=True)
 def _isolated_redis(monkeypatch):
     monkeypatch.setattr(settings, "REDIS_KEY_PREFIX", TEST_PREFIX)
-    monkeypatch.setattr(chat_memory, "load_recent_chat_turns", AsyncMock(return_value=[]))
+    monkeypatch.setattr(chat_memory, "load_context_window", AsyncMock(return_value=[]))
     _run(_purge_test_keys())
     yield
     _run(_purge_test_keys())
@@ -73,12 +73,10 @@ def test_append_then_load_keeps_order():
 
     history = _run(scenario())
 
-    assert history == [
-        {"role": "user", "content": "q1"},
-        {"role": "assistant", "content": "a1"},
-        {"role": "user", "content": "q2"},
-        {"role": "assistant", "content": "a2"},
-    ]
+    assert [turn["content"] for turn in history] == ["q1", "a1", "q2", "a2"]
+    assert all("created_at" in turn for turn in history)
+    assert history[0]["created_at"] == history[1]["created_at"]
+    assert history[2]["created_at"] == history[3]["created_at"]
 
 
 # Ca 2: ghi nhiều hơn REDIS_MEMORY_MAX_TURNS lượt thì chỉ giữ lượt mới nhất
@@ -117,7 +115,7 @@ def test_memory_keys_include_profile_name(monkeypatch):
 
     assert chat_memory._key(USER) == f"medical:{USER}"
     assert chat_memory._memory_key(USER) == (
-        f"{settings.REDIS_KEY_PREFIX}:memory:medical:{USER}"
+        f"{settings.REDIS_KEY_PREFIX}:chat_ctx:v4:medical:{USER}"
     )
 
 
@@ -154,10 +152,10 @@ def test_redis_failure_still_returns_answer(monkeypatch):
 # Ca 6: hai câu hỏi giống nhau, không có history -> lần 2 lấy từ cache, không gọi RAG
 def test_identical_question_without_history_hits_cache(monkeypatch):
     rag_mock = AsyncMock(return_value=_answer(text="Đáp án cache"))
-    load_recent_chat_turns = AsyncMock(return_value=[])
+    load_context_window = AsyncMock(return_value=[])
     delete_chat_turns = AsyncMock()
     monkeypatch.setattr(chat_memory_service, "answer_query", rag_mock)
-    monkeypatch.setattr(chat_memory, "load_recent_chat_turns", load_recent_chat_turns)
+    monkeypatch.setattr(chat_memory, "load_context_window", load_context_window)
     monkeypatch.setattr(chat_memory, "delete_chat_turns", delete_chat_turns)
 
     async def scenario():
@@ -171,7 +169,7 @@ def test_identical_question_without_history_hits_cache(monkeypatch):
 
     assert rag_mock.await_count == 1
     assert second.answer == first.answer == "Đáp án cache"
-    assert load_recent_chat_turns.await_count == 2
+    assert load_context_window.await_count == 2
     delete_chat_turns.assert_awaited_once_with(chat_memory._key(USER))
 
 

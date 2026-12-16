@@ -354,7 +354,7 @@ def test_reset_does_not_report_success_when_storage_delete_fails(client, monkeyp
 
     assert response.status_code == 500
     redis.delete.assert_awaited_once_with(
-        f"{settings.REDIS_KEY_PREFIX}:memory:"
+        f"{settings.REDIS_KEY_PREFIX}:chat_ctx:v4:"
         f"{profile_module.get_profile().name}:http:telegram:1"
     )
     postgres_delete.assert_awaited_once_with(

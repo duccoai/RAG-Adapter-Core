@@ -10,7 +10,7 @@ Tài liệu này hướng dẫn triển khai nhánh `feat/redis-cache` theo kế
 
 | Thành phần | Mục đích | Dữ liệu lưu | Khóa Redis |
 |---|---|---|---|
-| **Hội thoại theo người dùng** (memory) | Hiểu câu hỏi nối tiếp, ví dụ "còn liều cho trẻ em thì sao?" | N lượt hỏi-đáp gần nhất của một `user_id` | `medrag:memory:{user_id}` |
+| **Hội thoại theo người dùng** (memory) | Hiểu câu hỏi nối tiếp, ví dụ "còn liều cho trẻ em thì sao?" | N lượt hỏi-đáp gần nhất trong cửa sổ TTL | `medrag:chat_ctx:v4:{domain}:{user_id}` |
 | **Cache câu trả lời** (cache) | Giảm độ trễ và chi phí Gemini cho câu hỏi lặp lại | `MedicalResponseSchema` dạng JSON | `medrag:cache:answer:{sha256}` |
 
 Nguyên tắc xuyên suốt: **Redis là tầng tăng tốc và ngữ cảnh, không bao giờ là điều kiện để trả lời**. Redis lỗi thì hệ thống vẫn chạy RAG như hiện tại, chỉ mất memory và cache.
@@ -69,10 +69,12 @@ POST /api/v1/chat {user_id, message, category}
 
 | Khóa | Kiểu | Nội dung | TTL |
 |---|---|---|---|
-| `medrag:memory:{user_id}` | LIST | Mỗi phần tử là JSON `{"role": "user" \| "assistant", "content": "..."}` | `REDIS_MEMORY_TTL_SECONDS` (làm mới mỗi lần ghi) |
+| `medrag:chat_ctx:v4:{domain}:{user_id}` | LIST | JSON mỗi lượt có `role`, `content`, `created_at`; assistant có thể có `focus` | `REDIS_MEMORY_TTL_SECONDS` (làm mới mỗi lần ghi) |
 | `medrag:cache:answer:{hash}` | STRING | `MedicalResponseSchema.model_dump_json()` | `REDIS_CACHE_TTL_SECONDS` |
 
 `hash = sha256(normalize(query) + "|" + (category or "") + "|" + str(top_k))`, trong đó `normalize` là `" ".join(query.casefold().split())`.
+
+Khi Redis miss, lịch sử được đọc từ `chat_turns` giới hạn bởi cửa sổ TTL và số lượt tối đa, rồi cache lại với cùng TTL. Khi đọc Redis, các lượt có `created_at` ngoài cửa sổ cũng bị loại; khóa phiên bản cũ không được migrate và sẽ hết hạn theo TTL.
 
 ### 2.3 Quyết định kỹ thuật
 

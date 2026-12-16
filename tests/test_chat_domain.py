@@ -236,7 +236,9 @@ def test_memory_and_cache_keys_contain_domain_name(repo_domains):
     prefix = settings.REDIS_KEY_PREFIX
     with domain_context("medical"):
         assert chat_memory._key("telegram:1") == "medical:telegram:1"
-        assert chat_memory._memory_key("telegram:1") == f"{prefix}:memory:medical:telegram:1"
+        assert chat_memory._memory_key("telegram:1") == (
+            f"{prefix}:chat_ctx:v4:medical:telegram:1"
+        )
         assert chat_memory_service._cache_key("câu hỏi", None, 3).startswith(
             f"{prefix}:cache:medical:"
         )

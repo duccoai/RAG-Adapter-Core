@@ -71,19 +71,24 @@ def test_turn_messages_store_focus_only_on_assistant_turn():
         "Đức Bà Sài Gòn",
     )
 
-    assert json.loads(user_raw) == {"role": "user", "content": "Còn giờ lễ?"}
-    assert json.loads(assistant_raw) == {
-        "role": "assistant",
-        "content": "Đức Bà có lễ 19:00.",
-        "focus": "Đức Bà Sài Gòn",
-    }
+    user_turn = json.loads(user_raw)
+    assistant_turn = json.loads(assistant_raw)
+    assert user_turn["role"] == "user"
+    assert user_turn["content"] == "Còn giờ lễ?"
+    assert assistant_turn["role"] == "assistant"
+    assert assistant_turn["content"] == "Đức Bà có lễ 19:00."
+    assert assistant_turn["focus"] == "Đức Bà Sài Gòn"
+    assert user_turn["created_at"] == assistant_turn["created_at"]
 
 
 @pytest.mark.parametrize("focus", [None, ""])
 def test_turn_messages_without_focus_keep_legacy_shape(focus):
     _, assistant_raw = _turn_messages("q", "a", focus)
 
-    assert json.loads(assistant_raw) == {"role": "assistant", "content": "a"}
+    assistant_turn = json.loads(assistant_raw)
+    assert assistant_turn["role"] == "assistant"
+    assert assistant_turn["content"] == "a"
+    assert "created_at" in assistant_turn
 
 
 def test_focus_survives_redis_roundtrip(monkeypatch):
@@ -105,11 +110,10 @@ def test_focus_survives_redis_roundtrip(monkeypatch):
 
     history = asyncio.run(scenario())
 
-    assert history[-1] == {
-        "role": "assistant",
-        "content": "Đức Bà có lễ 19:00.",
-        "focus": "Đức Bà Sài Gòn",
-    }
+    assert history[-1]["role"] == "assistant"
+    assert history[-1]["content"] == "Đức Bà có lễ 19:00."
+    assert history[-1]["focus"] == "Đức Bà Sài Gòn"
+    assert "created_at" in history[-1]
 
 
 def test_answer_with_memory_persists_focus_from_answer(monkeypatch):

@@ -2,9 +2,10 @@ import asyncio
 import hashlib
 import json
 import logging
+from datetime import datetime, timedelta, timezone
 
 from app.core.config import settings
-from app.db.chat_history_store import delete_chat_turns, load_recent_chat_turns
+from app.db.chat_history_store import delete_chat_turns, load_context_window
 from app.db.redis_cache import get_redis
 from app.domain.profile import get_profile
 
@@ -46,7 +47,7 @@ def _key(user_id: str) -> str:
 
 
 def _memory_key(user_id: str) -> str:
-    return f"{settings.REDIS_KEY_PREFIX}:memory:{_key(user_id)}"
+    return f"{settings.REDIS_KEY_PREFIX}:chat_ctx:v4:{_key(user_id)}"
 
 
 def _clip(text: str) -> str:
@@ -54,33 +55,79 @@ def _clip(text: str) -> str:
     return text if len(text) <= limit else text[:limit] + "..."
 
 
-def _turn_messages(question: str, answer: str, focus: str | None) -> list[str]:
+def _turn_messages(
+    question: str,
+    answer: str,
+    focus: str | None,
+    created_at: datetime | None = None,
+) -> list[str]:
     """Serialize một lượt hỏi-đáp; trường focus chỉ được ghi khi có giá trị."""
+    timestamp = (created_at or datetime.now(timezone.utc)).isoformat()
     assistant: dict[str, str] = {"role": "assistant", "content": _clip(answer)}
+    assistant["created_at"] = timestamp
     if focus:
         assistant["focus"] = focus
     return [
-        json.dumps({"role": "user", "content": _clip(question)}, ensure_ascii=False),
+        json.dumps(
+            {"role": "user", "content": _clip(question), "created_at": timestamp},
+            ensure_ascii=False,
+        ),
         json.dumps(assistant, ensure_ascii=False),
     ]
 
 
+def _context_identity(user_id: str) -> tuple[str, str]:
+    channel, separator, chat_id = user_id.partition(":")
+    if separator and channel in {"http", "telegram"}:
+        return channel, chat_id
+    return "zalo", user_id
+
+
+def _is_within_window(message: dict[str, str], cutoff: datetime) -> bool:
+    value = message.get("created_at")
+    if not isinstance(value, str) or not value:
+        return False
+    try:
+        created_at = datetime.fromisoformat(value)
+    except ValueError:
+        return False
+    if created_at.tzinfo is None:
+        created_at = created_at.replace(tzinfo=timezone.utc)
+    return created_at >= cutoff
+
+
 async def load_history(user_id: str) -> list[dict[str, str]]:
-    """Load lịch sử cũ -> mới, khôi phục từ PostgreSQL khi Redis bị miss."""
+    """Load lịch sử cũ -> mới trong cửa sổ TTL, dùng PostgreSQL khi Redis miss."""
+    now = datetime.now(timezone.utc)
+    cutoff = now - timedelta(seconds=settings.REDIS_MEMORY_TTL_SECONDS)
     try:
         raw_items = await get_redis().lrange(_memory_key(user_id), 0, -1)
+        redis_history = [
+            message
+            for message in (json.loads(item) for item in raw_items)
+            if _is_within_window(message, cutoff)
+        ]
     except Exception as exc:  # noqa: BLE001
         logger.warning("Không đọc được memory (user_id=%s): %s", user_id, exc)
         raw_items = []
+        redis_history = []
 
-    if raw_items:
-        return [json.loads(item) for item in raw_items]
+    if redis_history:
+        logger.info(
+            "context: turns=%d window_min=%d source=%s",
+            len(redis_history) // 2,
+            settings.REDIS_MEMORY_TTL_SECONDS // 60,
+            "redis",
+        )
+        return redis_history
 
     try:
-        recent_turns = await load_recent_chat_turns(
-            _key(user_id),
-            limit=settings.REDIS_MEMORY_MAX_TURNS,
-            within_seconds=settings.REDIS_MEMORY_TTL_SECONDS,
+        channel, chat_id = _context_identity(user_id)
+        context_turns = await load_context_window(
+            channel=channel,
+            chat_id=chat_id,
+            domain=get_profile().name,
+            now=now,
         )
     except Exception as exc:
         error_code = getattr(exc, "sqlstate", None) or type(exc).__name__
@@ -88,16 +135,30 @@ async def load_history(user_id: str) -> list[dict[str, str]]:
             "Không đọc được lịch sử từ PostgreSQL error_code=%s",
             error_code,
         )
-        return []
+        context_turns = []
 
     history = [
         message
-        for question, answer in recent_turns
+        for question, answer, created_at in context_turns
         for message in (
-            {"role": "user", "content": _clip(question)},
-            {"role": "assistant", "content": _clip(answer)},
+            {
+                "role": "user",
+                "content": _clip(question),
+                "created_at": created_at.isoformat(),
+            },
+            {
+                "role": "assistant",
+                "content": _clip(answer),
+                "created_at": created_at.isoformat(),
+            },
         )
     ]
+    logger.info(
+        "context: turns=%d window_min=%d source=%s",
+        len(history) // 2,
+        settings.REDIS_MEMORY_TTL_SECONDS // 60,
+        "db",
+    )
     if not history:
         return []
 
@@ -120,7 +181,12 @@ async def load_history(user_id: str) -> list[dict[str, str]]:
             exc,
         )
         return history
-    return [json.loads(item) for item in raw_items]
+    cached_history = [
+        message
+        for message in (json.loads(item) for item in raw_items)
+        if _is_within_window(message, cutoff)
+    ]
+    return cached_history or history
 
 
 async def append_turn(
