@@ -18,6 +18,7 @@ from app.channels.zalo.client import close_zalo_client
 from app.core.config import settings
 from app.domain.schema_factory import get_answer_model
 from app.domain.profile import get_profile
+from app.schemas.answer import answer_focus
 from app.core.exceptions import AppBaseException
 from app.db.chat_history_store import (
     ChatHistoryPersistenceError,
@@ -215,6 +216,7 @@ async def _process_delivery(
                 question=(message.text or "").strip(),
                 answer=result.answer,
                 message_id=f"{message.channel}:{message.message_id}",
+                focus=answer_focus(result),
             )
             state["history_appended"] = True
             await _save_job_state(redis, state_key, state)

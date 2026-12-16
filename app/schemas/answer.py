@@ -21,3 +21,9 @@ class AnswerBase(BaseModel):
                 f"Answer must contain at least {min_chars} non-whitespace characters."
             )
         return answer
+
+
+def answer_focus(answer: AnswerBase) -> str:
+    """Trả về trường focus của profile nếu câu trả lời có khai báo; không có thì trả về chuỗi rỗng."""
+    value = getattr(answer, "focus", "")
+    return value.strip() if isinstance(value, str) else ""

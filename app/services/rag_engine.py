@@ -265,6 +265,14 @@ def _fallback_retrieval_query(query: str, history: list[dict[str, str]]) -> str:
     return combined
 
 
+def _last_assistant_focus(history: list[dict[str, str]] | None) -> str:
+    """Trả về focus của lượt trợ lý gần nhất; rỗng nếu lượt đó không có focus."""
+    for turn in reversed(history or []):
+        if turn.get("role") == "assistant":
+            return str(turn.get("focus") or "").strip()
+    return ""
+
+
 async def rewrite_query(
     query: str,
     history: list[dict[str, str]] | None,
@@ -295,8 +303,11 @@ async def rewrite_query(
         _last_rewrite_status.set("error")
         return _fallback_retrieval_query(query, history)
 
+    focus = _last_assistant_focus(history)
+    focus_line = f"Thực thể đang được nhắc tới: {focus}\n" if focus else ""
     prompt = (
         f"{_format_history(history)}"
+        f"{focus_line}"
         f"Câu hỏi cuối cùng: {query}"
     )
     try:

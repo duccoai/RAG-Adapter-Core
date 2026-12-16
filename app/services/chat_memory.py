@@ -54,6 +54,17 @@ def _clip(text: str) -> str:
     return text if len(text) <= limit else text[:limit] + "..."
 
 
+def _turn_messages(question: str, answer: str, focus: str | None) -> list[str]:
+    """Serialize một lượt hỏi-đáp; trường focus chỉ được ghi khi có giá trị."""
+    assistant: dict[str, str] = {"role": "assistant", "content": _clip(answer)}
+    if focus:
+        assistant["focus"] = focus
+    return [
+        json.dumps({"role": "user", "content": _clip(question)}, ensure_ascii=False),
+        json.dumps(assistant, ensure_ascii=False),
+    ]
+
+
 async def load_history(user_id: str) -> list[dict[str, str]]:
     """Load lịch sử cũ -> mới, khôi phục từ PostgreSQL khi Redis bị miss."""
     try:
@@ -112,14 +123,16 @@ async def load_history(user_id: str) -> list[dict[str, str]]:
     return [json.loads(item) for item in raw_items]
 
 
-async def append_turn(user_id: str, question: str, answer: str) -> None:
+async def append_turn(
+    user_id: str,
+    question: str,
+    answer: str,
+    focus: str | None = None,
+) -> None:
     """Ghi một lượt hỏi-đáp, giữ tối đa REDIS_MEMORY_MAX_TURNS lượt, làm mới TTL."""
     key = _memory_key(user_id)
     max_items = settings.REDIS_MEMORY_MAX_TURNS * 2  # mỗi lượt là 2 phần tử
-    turns = [
-        json.dumps({"role": "user", "content": _clip(question)}, ensure_ascii=False),
-        json.dumps({"role": "assistant", "content": _clip(answer)}, ensure_ascii=False),
-    ]
+    turns = _turn_messages(question, answer, focus)
     try:
         async with get_redis().pipeline(transaction=True) as pipe:
             pipe.rpush(key, *turns)
@@ -135,6 +148,7 @@ async def append_turn_once(
     question: str,
     answer: str,
     message_id: str,
+    focus: str | None = None,
 ) -> bool:
     """Append one inbound turn idempotently; unlike append_turn, Redis failures propagate."""
     digest = hashlib.sha256(
@@ -142,16 +156,7 @@ async def append_turn_once(
     ).hexdigest()
     marker_key = f"{settings.REDIS_KEY_PREFIX}:memory:inbound:{digest}"
     max_items = settings.REDIS_MEMORY_MAX_TURNS * 2
-    turns = [
-        json.dumps(
-            {"role": "user", "content": _clip(question)},
-            ensure_ascii=False,
-        ),
-        json.dumps(
-            {"role": "assistant", "content": _clip(answer)},
-            ensure_ascii=False,
-        ),
-    ]
+    turns = _turn_messages(question, answer, focus)
     return bool(
         await get_redis().eval(
             _APPEND_TURN_ONCE_SCRIPT,

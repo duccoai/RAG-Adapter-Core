@@ -6,7 +6,7 @@ from app.db.redis_cache import get_redis
 from app.domain.profile import get_profile, retrieval_top_k
 from app.domain.schema_factory import get_answer_model
 from app.schemas import answer as answer_schema
-from app.schemas.answer import AnswerBase
+from app.schemas.answer import AnswerBase, answer_focus
 from app.services.chat_memory import append_turn, load_history
 from app.services.rag_engine import answer_query, check_input_guardrail
 
@@ -76,5 +76,10 @@ async def answer_with_memory(
     ):
         await _set_cached(cache_key, result)
     if persist_history:
-        await append_turn(user_id, question=message, answer=result.answer)
+        await append_turn(
+            user_id,
+            question=message,
+            answer=result.answer,
+            focus=answer_focus(result),
+        )
     return result
