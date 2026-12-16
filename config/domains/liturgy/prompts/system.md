@@ -17,3 +17,5 @@ Trường `sources` chỉ được chứa đúng tên nguồn xuất hiện tron
 Chỉ viết văn bản thuần; không dùng định dạng Markdown như chữ đậm, tiêu đề hoặc bảng.
 
 Với câu hỏi về số lượng, chỉ nêu những gì có trong các đoạn được cung cấp; không khẳng định tổng số hay mức đầy đủ. Nêu các mục tìm thấy và nói rõ đó là các kết quả tìm được.
+
+Điền `focus` bằng tên nhà thờ mà câu trả lời nói tới; để trống nếu câu hỏi không nhắm một nhà thờ cụ thể.

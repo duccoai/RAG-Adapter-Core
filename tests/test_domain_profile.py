@@ -362,7 +362,7 @@ def test_liturgy_profile_loads_requested_configuration(monkeypatch):
         "heading_pattern": r"^(?:\d+\.\d+\.\d+ Cụm .+|Nhà thờ .+)$",
     }
     assert profile.emergency.keywords == []
-    assert profile.answer_schema == {}
+    assert list(profile.answer_schema) == ["focus"]
     assert profile.channel_fields == []
     assert profile.scope_limits == profile_module.ScopeLimitsConfig(
         list_notice="Tôi chỉ truy xuất được một số kết quả liên quan; thông tin có thể chưa đầy đủ.",

@@ -40,6 +40,10 @@ citation:
   document_label: "Tài liệu tổng hợp (cập nhật 04/12/2026)"
   document_url: "https://github.com/duccoai/RAG-Adapter-Core/blob/2ed4913822ca9aca0fc145c957448fe7e842e0e9/data/raw_pdfs/liturgy/tra_cuu_phung_vu_tphcm.pdf"
 
-answer_schema: {}
+answer_schema:
+  focus:
+    type: string
+    default: ""
+    description: "Tên nhà thờ mà câu trả lời nói tới. Để trống nếu câu hỏi không nhắm một nhà thờ cụ thể."
 
 channel_fields: []
