@@ -21,6 +21,10 @@ Repo đi kèm ba profile:
 | <img src="docs/images/demo-medical-differential.png" alt="Medical: multi-turn follow-up distinguishing heartburn from chest pain" width="360" /> | <img src="docs/images/demo-liturgy-constraint-reasoning.png" alt="Liturgy: multi-turn follow-up with time constraints, including a Saturday case with no evening Mass" width="360" /> |
 | <img src="docs/images/demo-medical-safety-and-limits.png" alt="Medical: emergency warning, factual answer from the document, and refusal for out-of-scope question" width="360" /> | <img src="docs/images/demo-liturgy-scope-and-rules.png" alt="Liturgy: count question answered with listed results and a scope notice, plus age-based fasting rules" width="360" /> |
 
+**Phụng vụ (`liturgy`) - Câu liệt kê, thông báo giới hạn & link nguồn:**
+
+<img src="docs/images/demo-liturgy-listing.png" alt="Liturgy: listing churches, scope limits, and verified source links" width="480" />
+
 Đổi miền ngay trong chat và trả lời theo tài liệu của miền mới:
 
 <img src="docs/images/demo-domain-switching.png" alt="Telegram: switching domains with /domain and receiving answers from the selected profile" width="360" />
@@ -64,41 +68,36 @@ Thiết kế chi tiết: [docs/SYSTEM_ARCHITECTURE.md](./docs/SYSTEM_ARCHITECTUR
 
 ---
 
-## Bắt đầu nhanh (Docker)
+## Bắt đầu trong 3 bước (Docker)
 
-Các lệnh dành cho Windows PowerShell. Với macOS hoặc Linux, thay `Copy-Item` bằng `cp`.
-
-1. Tạo `.env` từ mẫu và điền `GEMINI_API_KEY`, `POSTGRES_PASSWORD`, `CHAT_API_KEY`:
+1. Sao chép `.env.example` thành `.env` và điền `GEMINI_API_KEY`:
 
    ```powershell
    Copy-Item .env.example .env
    ```
+   *(Điền `GEMINI_API_KEY` và các biến tuỳ chọn trong `.env`)*
 
-2. Bỏ PDF vào `data/raw_pdfs/default/`, rồi khởi động:
+2. Bỏ PDF vào `data/raw_pdfs/default/`, rồi khởi động hệ thống:
 
    ```powershell
    docker compose up -d --build
    ```
 
-3. Nạp tài liệu và kiểm tra:
+3. Chạy script nạp tài liệu và hỏi bot:
 
    ```powershell
-   docker compose exec app python scripts/ingest_pdfs.py --domain default
-   Invoke-RestMethod http://localhost:8000/health
+   docker compose run --rm app python scripts/ingest_pdfs.py --all
    ```
 
-Để nạp các miền khác: `docker compose exec app python scripts/ingest_pdfs.py --all` nạp mọi thư mục con của `data/raw_pdfs/` có profile cùng tên. PostgreSQL và Redis chỉ mở trên `127.0.0.1`.
+   Sau đó bạn có thể gửi tin nhắn hỏi bot qua API hoặc Telegram/Zalo bot.
 
-Hỏi thử qua API (cần header `X-API-Key` khớp `CHAT_API_KEY` trong `.env`):
+### Các lệnh thường dùng (từ COMMANDS.md)
 
-```powershell
-Invoke-RestMethod -Method Post -Uri http://localhost:8000/api/v1/chat `
-  -Headers @{ "X-API-Key" = "<CHAT_API_KEY>" } `
-  -ContentType "application/json" `
-  -Body '{"user_id":"user-001","message":"Tóm tắt nội dung chính của tài liệu."}'
-```
-
-Dừng dịch vụ: `docker compose down`; thêm `-v` để xoá cả dữ liệu PostgreSQL và Redis.
+| Tác vụ | Lệnh (PowerShell) |
+|---|---|
+| Khởi động hệ thống (build lại) | `docker compose up -d --build` |
+| Nạp lại toàn bộ PDF cho mọi miền | `docker compose run --rm app python scripts/ingest_pdfs.py --all` |
+| Kiểm thử toàn bộ hệ thống (unit tests) | `pytest -m "not integration"` |
 
 ### Chạy trực tiếp trên máy (phát triển)
 

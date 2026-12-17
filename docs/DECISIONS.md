@@ -141,14 +141,15 @@
 
 ---
 
-## TD-09. Đầu ra có cấu trúc bằng JSON schema từ Pydantic
+## TD-09. Đầu ra cấu trúc linh hoạt theo Domain Profile (`schema_factory`)
 
-- **Bối cảnh:** Client cần các trường cố định (cảnh báo, liều, nguồn).
-- **Quyết định:** Truyền `response_schema=MedicalResponseSchema` và `response_mime_type="application/json"` cho Gemini. Validate lại bằng Pydantic, kèm validator độ dài tối thiểu 10 ký tự cho `answer`.
-- **Bằng chứng:** `_call_gemini` trong `rag_engine.py` dòng 71-87. `app/schemas/medical.py`.
+- **Bối cảnh:** Hệ thống hỗ trợ đa miền (multi-domain), mỗi miền có các trường thông tin bổ sung và nhãn hiển thị khác nhau (ví dụ: `recommended_dosage` ở y tế hoặc các trường phụng vụ).
+- **Quyết định:** Không dùng cố định `MedicalResponseSchema` mà sử dụng `schema_factory` sinh model Pydantic động dựa trên `profile.yaml` của domain đang hoạt động. Cấu trúc JSON trả về từ Gemini được validate động.
+- **Bằng chứng:** `app/domain/schema_factory.py`, `app/services/rag_engine.py`.
 - **Hệ quả:**
-  - Schema trở thành hợp đồng giữa LLM và API. Sửa schema ảnh hưởng cả hai phía.
-  - Dùng `thinking_level="low"` để giảm độ trễ, đánh đổi bằng khả năng suy luận.
+  - Kiến trúc mở rộng linh hoạt cho phép thêm miền mới mà không sửa mã lõi.
+  - Hợp đồng API tự động thích ứng với cấu hình của từng profile.
+
 
 ---
 
